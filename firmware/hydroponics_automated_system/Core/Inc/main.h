@@ -75,6 +75,10 @@ void Error_Handler(void);
 #define RTC_INT_Pin GPIO_PIN_7
 #define RTC_INT_GPIO_Port GPIOC
 #define RTC_INT_EXTI_IRQn EXTI9_5_IRQn
+#define ROTARY_ENCODER_CLK_Pin GPIO_PIN_11
+#define ROTARY_ENCODER_CLK_GPIO_Port GPIOA
+#define ROTARY_ENCODER_DT_Pin GPIO_PIN_12
+#define ROTARY_ENCODER_DT_GPIO_Port GPIOA
 #define TMS_Pin GPIO_PIN_13
 #define TMS_GPIO_Port GPIOA
 #define TCK_Pin GPIO_PIN_14

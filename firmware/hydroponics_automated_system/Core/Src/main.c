@@ -32,6 +32,7 @@
 #include "ph_sensor_iface/ph_sensor_iface.h"
 #include "light_sensor_iface/light_sensor_iface.h"
 #include "temp_hum_sensor_iface/temp_hum_sensor_iface.h"
+#include "ky_040/ky_040.h"
 #include <stdio.h>
 
 /* USER CODE END Includes */
@@ -78,6 +79,7 @@ static void MX_I2C1_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_SPI2_Init(void);
+
 
 /* USER CODE BEGIN PFP */
 
@@ -257,6 +259,25 @@ void sensor_task(void *pvParameter){
 	}
 }
 
+void rotary_encoder_task(void *pvParameters){
+	ky_040_config_t cfg = {.clk = {ROTARY_ENCODER_CLK_GPIO_Port, ROTARY_ENCODER_CLK_Pin},
+						   .dt  = {ROTARY_ENCODER_DT_GPIO_Port, ROTARY_ENCODER_DT_Pin}};
+	ky_040_t rotary_encoder;
+	int16_t steps = 0;
+	int16_t last_step = 0;
+	ky_040_init(&rotary_encoder, &cfg);
+
+	while(1){
+		ky_040_process(&rotary_encoder);
+		steps = ky_040_get_delta_steps(&rotary_encoder);
+		if(steps != last_step){
+			printf("Steps: %d \r\n", steps);
+			last_step = steps;
+		}
+		vTaskDelay(pdMS_TO_TICKS(1));
+	}
+}
+
 
 //void FatFsTask(void *pvParameters)
 //{
@@ -337,6 +358,7 @@ int main(void)
 
   /* Init scheduler */
 
+
   /* USER CODE BEGIN RTOS_MUTEX */
   /* add mutexes, ... */
   /* USER CODE END RTOS_MUTEX */
@@ -356,9 +378,8 @@ int main(void)
   /* Create the thread(s) */
   /* creation of defaultTask */
 
-
   /* USER CODE BEGIN RTOS_THREADS */
-  xTaskCreate(sensor_task,"sensor_task" , 10 * configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, NULL);
+  xTaskCreate(rotary_encoder_task,"rotary_sensor_task" , 10 * configMINIMAL_STACK_SIZE, NULL, tskIDLE_PRIORITY + 1, NULL);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
@@ -725,11 +746,11 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(RTC_INT_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : DS18B20_Pin */
-  GPIO_InitStruct.Pin = DS18B20_Pin;
+  /*Configure GPIO pins : ROTARY_ENCODER_CLK_Pin ROTARY_ENCODER_DT_Pin DS18B20_Pin */
+  GPIO_InitStruct.Pin = ROTARY_ENCODER_CLK_Pin|ROTARY_ENCODER_DT_Pin|DS18B20_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(DS18B20_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pins : PB8 PB9 */
   GPIO_InitStruct.Pin = GPIO_PIN_8|GPIO_PIN_9;
