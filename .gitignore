@@ -56,3 +56,16 @@ __pycache__/
 *.pyc
 
 .agents/
+
+# Altium
+**/History/
+**/__Previews/
+**/Project Logs for */
+**/Project Outputs for */
+*.PrjPcbStructure
+*.SchDocPreview
+*.PcbDocPreview
+*.~*
+*.Dat
+
+hardware/projects/sensor_gui_testboard/
