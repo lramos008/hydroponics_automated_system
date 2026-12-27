@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HAS · Equipo simulado</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <main class="has">
+    <h1>Equipo simulado</h1>
+    <p>Hace de STM32 + ESP32: publica por MQTT y obedece lo que llega por <code>has/cmd</code>.</p>
+    <p class="conn off" id="status" role="status">Conectando al broker…</p>
+    <p id="last-cmd" class="muted">Sin órdenes recibidas</p>
+    <div id="sim-panel" hidden>
+        <div class="sim-controls">
+      <label>Carga <select id="sim-load"></select></label>
+      <button type="button" id="sim-fault">Simular falla</button>
+      <button type="button" id="sim-clear">Reparar fallas</button>
+      <button type="button" id="sim-ph">Subir pH</button>
+      <button type="button" id="sim-level">Vaciar tanque</button>
+      <button type="button" id="sim-wifi">Cortar WiFi</button>
+      <label><input type="checkbox" id="sim-worn"> Sonda gastada (calibración falla)</label>
+    </div>
+    </div>
+  </main>
+  <script src="lib/mqtt.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/protocol.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/sim/calibration.js"></script>
+  <script src="js/sim/device.js"></script>
+  <script src="js/sim/bridge.js"></script>
+  <script src="js/sim/panel.js"></script>
+  <script>
+    (function () {
+      var url = new URLSearchParams(location.search).get('broker') || 'ws://localhost:9001';
+      var status = document.getElementById('status');
+      var bridge = HAS.connectSimDevice(url, {
+        onLink: function (up) {
+          status.textContent = up ? 'Publicando en ' + url : 'Sin conexión con ' + url;
+          status.classList.toggle('off', !up);
+        },
+        onCommand: function (cmd) {
+          document.getElementById('last-cmd').textContent = 'Última orden recibida: ' + JSON.stringify(cmd);
+        }
+      });
+      HAS.mountSimPanel(bridge);
+    })();
+  </script>
+</body>
+</html>

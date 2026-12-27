@@ -1,0 +1,248 @@
+// Equipo simulado: imita al STM32 + ESP32 detrás del protocolo MQTT.
+// No toca el DOM ni usa reloj propio: avanza con step(segundos).
+// Las reglas son las propuestas en ARQUITECTURA_DASHBOARD.md, sección 5.
+(function (HAS) {
+  'use strict';
+
+  var START_S = 1;     // tiempo en ARRANCANDO
+  var DOSE_S = 4;      // duración de una dosis (también limita el modo Manual)
+  var SETTLE_S = 30;   // espera entre dosis automáticas, para que se mezcle
+  var NOMINAL = { circ: 0.62, aire: 0.11, luz: 0.45, nut_a: 0.42, nut_b: 0.42, ph_down: 0.42, fan: 1800 };
+
+  HAS.createSimDevice = function (options) {
+    options = options || {};
+    var publish = options.publish || function () {};
+    var random = options.random || Math.random;
+    var clock = options.clock || Date.now;
+
+    var sim = {
+      mode: 'auto',
+      loads: {},
+      settings: { ph_max: 6.5, ec_min: 1.4, luz_on: '07:00', luz_off: '23:00' },
+      doses: { hoy: { nut_a: 0, nut_b: 0, ph_down: 0 }, max: { nut_a: 8, nut_b: 8, ph_down: 6 } },
+      sensors: { ph: 6.1, ec: 1.6, t_agua: 21.4, t_amb: 24.8, hum: 58, luz: 14, nivel: 1, flujo: 4.2 },
+      faults: {}       // fallas inyectadas: id -> true
+    };
+    var cal = sim.calibration = HAS.createSimCalibration({ clock: clock });
+    var elapsed = {};  // segundos en el estado actual
+    var lastDose = -SETTLE_S;
+    var time = 0;
+    var dirty = false;
+    HAS.LOADS.forEach(function (l) { sim.loads[l.id] = 'off'; elapsed[l.id] = 0; });
+
+    function send(type, data) {
+      publish(HAS.TOPICS[type], typeof data === 'string' ? data : JSON.stringify(data));
+    }
+    function hora() { return HAS.formatTime(clock()).slice(0, 5); }
+    function log(msg, carga) { send('eventos', { hora: hora(), msg: msg, carga: carga }); }
+    function isActive(id) { return sim.loads[id] === 'on' || sim.loads[id] === 'arrancando'; }
+    function setLoad(id, st) {
+      if (sim.loads[id] === st) return;
+      sim.loads[id] = st;
+      elapsed[id] = 0;
+      dirty = true;
+    }
+
+    // Único camino para encender: acá mandan las protecciones.
+    function start(id) {
+      if (sim.loads[id] === 'falla') return 'La carga está en falla';
+      if (isActive(id)) return null;
+      var reason = HAS.blockReason(id, sim.loads, sim.sensors.nivel, sim.doses, cal.active());
+      if (reason) return reason;
+      setLoad(id, 'arrancando');
+      return null;
+    }
+    function stop(id) { if (sim.loads[id] !== 'falla') setLoad(id, 'off'); }
+
+    function fail(id) {
+      setLoad(id, 'falla');
+      var msg = id === 'fan' ? 'Sin señal del tacómetro' : 'Se ordenó arrancar y no consume';
+      send('alarmas', { hora: hora(), carga: id, msg: msg });
+    }
+
+    function runSupervisors(dt) {
+      HAS.LOADS.forEach(function (l) {
+        var id = l.id;
+        elapsed[id] += dt;
+        if (sim.loads[id] === 'on' && sim.faults[id]) fail(id);
+        else if (sim.loads[id] === 'arrancando' && elapsed[id] >= START_S) {
+          if (sim.faults[id]) { fail(id); return; }
+          setLoad(id, 'on');
+          if (l.dosificadora) {
+            sim.doses.hoy[id] += 1;
+            send('dosis', sim.doses);
+            log('Dosis aplicada', id);
+          }
+        } else if (sim.loads[id] === 'on' && l.dosificadora && elapsed[id] >= DOSE_S) {
+          stop(id);
+        }
+        if (l.dosificadora && isActive(id) && (sim.loads.circ !== 'on' || !sim.sensors.nivel || cal.active())) {
+          stop(id);
+          log('Dosificación detenida por protección', id);
+        }
+      });
+    }
+
+    function inSchedule() {
+      var now = HAS.formatTime(clock()).slice(0, 5);
+      var on = sim.settings.luz_on, off = sim.settings.luz_off;
+      return on <= off ? now >= on && now < off : now >= on || now < off;
+    }
+
+    function want(id, on) {
+      if (sim.loads[id] === 'falla' || isActive(id) === on) return;
+      if (on) start(id); else stop(id);
+      log(on ? 'Encendido automático' : 'Apagado automático', id);
+    }
+
+    function runAutomatic() {
+      want('circ', true);
+      want('aire', true);
+      want('luz', inSchedule());
+      if (sim.sensors.t_amb > 27) want('fan', true);
+      else if (sim.sensors.t_amb < 25) want('fan', false);
+
+      var dosing = HAS.LOADS.some(function (l) { return l.dosificadora && isActive(l.id); });
+      if (dosing || time - lastDose < SETTLE_S) return;
+      var targets = [];
+      if (sim.sensors.ec < sim.settings.ec_min) targets = ['nut_a', 'nut_b'];
+      else if (sim.sensors.ph > sim.settings.ph_max) targets = ['ph_down'];
+      // A y B van juntos: si uno no puede, no se dosifica ninguno.
+      var ready = targets.length && targets.every(function (id) {
+        return sim.loads[id] === 'off' && !HAS.blockReason(id, sim.loads, sim.sensors.nivel, sim.doses, cal.active());
+      });
+      if (!ready) return;
+      targets.forEach(start);
+      lastDose = time;
+    }
+
+    function updateSensors(dt) {
+      var s = sim.sensors;
+      var noise = function (a) { return (random() - 0.5) * a; };
+      var toward = function (v, target, rate) { return v + (target - v) * Math.min(1, rate * dt); };
+      var round = function (v) { return Math.round(v * 100) / 100; };
+      // Deriva acelerada para que en la demo se vea actuar al equipo.
+      s.ph += 0.004 * dt + noise(0.02);
+      s.ec += -0.002 * dt + noise(0.01);
+      if (sim.loads.ph_down === 'on') s.ph -= 0.08 * dt;
+      if (sim.loads.nut_a === 'on') s.ec += 0.02 * dt;
+      if (sim.loads.nut_b === 'on') s.ec += 0.02 * dt;
+      s.ph = round(Math.max(4, Math.min(8, s.ph)));
+      s.ec = round(Math.max(0.4, Math.min(3, s.ec)));
+      s.t_amb = round(toward(s.t_amb, sim.loads.fan === 'on' ? 23.5 : 28.5, 0.008) + noise(0.1));
+      s.t_agua = round(toward(s.t_agua, s.t_amb - 3, 0.005) + noise(0.05));
+      s.hum = round(toward(s.hum, 58, 0.05) + noise(0.6));
+      s.luz = round(sim.loads.luz === 'on' ? 14 + noise(0.4) : 0.2);
+      s.flujo = round(sim.loads.circ === 'on' ? 4.2 + noise(0.2) : 0);
+    }
+
+    function readings() {
+      var out = {};
+      HAS.LOADS.forEach(function (l) {
+        var v = sim.loads[l.id] === 'on' ? NOMINAL[l.id] * (1 + (random() - 0.5) * 0.04) : 0;
+        out[l.id] = Math.round(v * 100) / 100;
+      });
+      return out;
+    }
+
+    // La sonda que se está calibrando no mide el tanque: no se publica.
+    function sendSensors() {
+      var out = Object.assign({}, sim.sensors);
+      if (cal.active()) delete out[cal.sensor];
+      send('sensores', out);
+    }
+    function sendCalibration() { send('calibracion', cal.message()); }
+
+    function publishLoads() {
+      dirty = false;
+      send('actuadores', { modo: sim.mode, cargas: sim.loads });
+    }
+
+    // Publica todo, como al conectarse (los temas retained).
+    sim.announce = function () {
+      send('estado', 'online');
+      send('ajustes', sim.settings);
+      send('dosis', sim.doses);
+      sendCalibration();
+      publishLoads();
+      sendSensors();
+      send('lecturas', readings());
+    };
+
+    // El límite de dosis es diario: el contador vuelve a cero al cambiar la fecha.
+    var day = new Date(clock()).toDateString();
+    function newDay() {
+      var today = new Date(clock()).toDateString();
+      if (today === day) return;
+      day = today;
+      Object.keys(sim.doses.hoy).forEach(function (id) { sim.doses.hoy[id] = 0; });
+      send('dosis', sim.doses);
+      log('Contador de dosis reiniciado');
+    }
+
+    sim.step = function (dt) {
+      time += dt;
+      newDay();
+      updateSensors(dt);
+      var wasMeasuring = cal.active() && cal.fase !== 'volver';
+      cal.step(dt);
+      if (sim.mode === 'auto') runAutomatic();
+      runSupervisors(dt);
+      if (dirty) publishLoads();
+      if (cal.fase === 'medir' || (wasMeasuring && cal.fase === 'volver')) sendCalibration();
+      sendSensors();
+      send('lecturas', readings());
+    };
+
+    // Recibe lo que llega por has/cmd. El equipo decide si lo permite.
+    sim.command = function (cmd) {
+      if (!cmd || typeof cmd !== 'object') return;
+      if (cmd.cal !== undefined) {
+        var rejected = cal.command(cmd);
+        if (rejected) log('Rechazado: ' + rejected);
+        else if (cmd.cal === 'iniciar') log('Calibración de ' + HAS.CALIBRATION[cmd.sensor].name + ' iniciada');
+        else if (cmd.cal === 'guardar') log('Calibración guardada');
+        else if (cmd.cal === 'cancelar') log('Calibración cancelada');
+        else if (cmd.cal === 'terminar') log('Calibración terminada');
+        runSupervisors(0); // corta una dosis en curso sin esperar
+        if (dirty) publishLoads();
+        sendCalibration();
+      } else if (cmd.modo !== undefined && HAS.MODES.indexOf(cmd.modo) >= 0) {
+        sim.mode = cmd.modo;
+        log('Modo ' + (cmd.modo === 'auto' ? 'automático' : 'manual'));
+        publishLoads();
+      } else if (HAS.loadById(cmd.carga)) {
+        if (sim.mode !== 'manual') log('Rechazado: el equipo está en automático', cmd.carga);
+        else {
+          var reason = cmd.on ? start(cmd.carga) : (stop(cmd.carga), null);
+          if (reason) log('Rechazado: ' + reason, cmd.carga);
+        }
+        publishLoads();
+      } else if (HAS.loadById(cmd.reset)) {
+        if (sim.loads[cmd.reset] === 'falla') {
+          setLoad(cmd.reset, 'off');
+          log('Falla rearmada', cmd.reset);
+        }
+        publishLoads();
+      } else if (cmd.ajustes) {
+        var valid = HAS.commands.settings(cmd.ajustes);
+        if (valid) { sim.settings = valid.ajustes; log('Ajustes actualizados'); }
+        else log('Rechazado: ajustes fuera de rango');
+        send('ajustes', sim.settings);
+      }
+    };
+
+    // Controles de demostración (no existen en el equipo real).
+    sim.injectFault = function (id) {
+      if (!HAS.loadById(id)) return;
+      sim.faults[id] = true;
+      // Si está apagada se intenta arrancar, para que la falla se vea.
+      if (sim.loads[id] === 'off') setLoad(id, 'arrancando');
+    };
+    sim.clearFaults = function () { sim.faults = {}; };
+    sim.setLevel = function (ok) { sim.sensors.nivel = ok ? 1 : 0; };
+    sim.bumpPh = function () { sim.sensors.ph = 7.0; lastDose = time - SETTLE_S; };
+
+    return sim;
+  };
+})(globalThis.HAS = globalThis.HAS || {});

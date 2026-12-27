@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HAS · Hidroponía</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <main id="app"></main>
+  <details id="sim-panel" hidden>
+    <summary>Controles del simulador (no forman parte del equipo)</summary>
+    <div class="sim-controls">
+      <label>Carga <select id="sim-load"></select></label>
+      <button type="button" id="sim-fault">Simular falla</button>
+      <button type="button" id="sim-clear">Reparar fallas</button>
+      <button type="button" id="sim-ph">Subir pH</button>
+      <button type="button" id="sim-level">Vaciar tanque</button>
+      <button type="button" id="sim-wifi">Cortar WiFi</button>
+      <label><input type="checkbox" id="sim-worn"> Sonda gastada (calibración falla)</label>
+    </div>
+  </details>
+
+  <script src="js/config.js"></script>
+  <script src="js/protocol.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/view-model.js"></script>
+  <script src="js/calibration-view.js"></script>
+  <script src="js/calibration-ui.js"></script>
+  <script src="js/chart.js"></script>
+  <script src="js/sim/calibration.js"></script>
+  <script src="js/sim/device.js"></script>
+  <script src="js/transport/sim-transport.js"></script>
+  <script src="js/transport/mqtt-transport.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/sim/panel.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Tests del dashboard HAS</title>
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>body { padding: 16px; } li { font-family: monospace; white-space: pre-wrap; } #sandbox { position: absolute; left: -9999px; width: 1200px; }</style>
+</head>
+<body>
+  <h1>Tests del dashboard</h1>
+  <p id="summary">Ejecutando…</p>
+  <ul id="results"></ul>
+  <div id="sandbox"></div>
+  <script src="../js/config.js"></script>
+  <script src="../js/protocol.js"></script>
+  <script src="../js/store.js"></script>
+  <script src="../js/view-model.js"></script>
+  <script src="../js/calibration-view.js"></script>
+  <script src="../js/calibration-ui.js"></script>
+  <script src="../js/chart.js"></script>
+  <script src="../js/sim/calibration.js"></script>
+  <script src="../js/sim/device.js"></script>
+  <script src="../js/sim/bridge.js"></script>
+  <script src="../js/transport/sim-transport.js"></script>
+  <script src="../js/transport/mqtt-transport.js"></script>
+  <script src="../js/ui.js"></script>
+  <script src="runner.js"></script>
+  <script src="helpers.js"></script>
+  <script src="protocol.test.js"></script>
+  <script src="device.test.js"></script>
+  <script src="store.test.js"></script>
+  <script src="ui.test.js"></script>
+  <script src="calibration.test.js"></script>
+  <script src="bridge.test.js"></script>
+  <script>runTests();</script>
+</body>
+</html>
