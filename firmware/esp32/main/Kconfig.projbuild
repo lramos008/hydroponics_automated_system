@@ -1,0 +1,35 @@
+menu "HAS"
+
+    choice HAS_LINK
+        prompt "Enlace con el STM32"
+        default HAS_LINK_USB
+
+        config HAS_LINK_USB
+            bool "Por el USB (simulador en la PC)"
+            help
+                Las lineas del protocolo van por el mismo puerto COM que se usa
+                para grabar. Las manda tools/stm32_simulado.py.
+
+        config HAS_LINK_UART
+            bool "Por UART (STM32 real)"
+
+        config HAS_LINK_INTERNO
+            bool "Simulador dentro del ESP32 (sin PC)"
+
+    endchoice
+
+    config HAS_UART_NUM
+        int "UART hacia el STM32"
+        default 1
+
+    config HAS_UART_TX
+        int "Pin TX"
+        default 17 if IDF_TARGET_ESP32S3
+        default 21
+
+    config HAS_UART_RX
+        int "Pin RX"
+        default 18 if IDF_TARGET_ESP32S3
+        default 20
+
+endmenu
