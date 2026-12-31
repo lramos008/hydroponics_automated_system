@@ -9,7 +9,11 @@
     var transport = HAS.createSimTransport({ periodMs: 0, delayMs: 0, clock: clock, random: function () { return 0.5; } });
     var root = document.createElement('div');
     document.getElementById('sandbox').replaceChildren(root);
-    HAS.mountDashboard(root, store, transport);
+    var saved = {};
+    HAS.mountDashboard(root, store, transport, {
+      getItem: function (k) { return saved[k] || null; },
+      setItem: function (k, v) { saved[k] = v; }
+    });
     var run = function (n) { for (var i = 0; i < n; i++) { t.ms += 1000; transport.device.step(1); } };
     var $ = function (sel) { return root.querySelector(sel); };
     var button = function (id) { return $('[data-load="' + id + '"] button'); };
@@ -65,18 +69,56 @@
     u.transport.setOnline(true);
     assert(!u.$('[data-mode="manual"]').disabled);
   });
-  test('pantalla: enviar ajustes válidos actualiza la banda; inválidos muestran error', function () {
+  test('pantalla: enviar un perfil válido actualiza la banda; uno inválido muestra error', function () {
     var u = mount();
     u.run(1);
     var ph = u.$('input[name="ph_max"]');
     var form = u.$('form');
-    ph.value = '20'; ph.dispatchEvent(new Event('input'));
+    ph.value = '20'; ph.dispatchEvent(new Event('input', { bubbles: true }));
     form.requestSubmit();
     assert(u.$('form .hint').textContent.indexOf('Revisá') === 0);
     ph.value = '6.2';
     form.requestSubmit();
-    equal(u.transport.device.settings.ph_max, 6.2);
-    assert(u.root.textContent.indexOf('5,2 – 6,2') >= 0);
+    equal(u.transport.device.profile.ph_max, 6.2);
+    assert(u.root.textContent.indexOf('5,5 – 6,2') >= 0);
+  });
+  test('pantalla: elegir albahaca la manda al equipo', function () {
+    var u = mount();
+    u.run(1);
+    var select = u.$('select[name="preset"]');
+    select.value = 'albahaca'; select.dispatchEvent(new Event('change'));
+    u.$('select[name="luz_modo"]').value = 'mixto';
+    u.$('form').requestSubmit();
+    equal(u.transport.device.profile.nombre, 'albahaca');
+    equal(u.transport.device.profile.luz_modo, 'mixto');
+    assert(u.$('[data-id="profile-current"]').textContent.indexOf('albahaca') >= 0);
+  });
+  test('pantalla: con el encoder en uso avisa y no deja enviar', function () {
+    var u = mount();
+    u.run(1);
+    assert(u.$('[data-id="encoder"]').hidden);
+    u.transport.device.setEncoder(true);
+    assert(!u.$('[data-id="encoder"]').hidden);
+    assert(u.$('form button[type="submit"]').disabled);
+  });
+  test('pantalla: modo Seguro con botón de rearme', function () {
+    var u = mount();
+    u.run(3);
+    u.transport.device.setLevel(false);
+    u.run(2);
+    assert(u.$('[data-id="faults"]').textContent.indexOf('Modo Seguro') === 0);
+    equal(u.pill('circ'), 'APAGADO');
+    assert(u.$('[data-mode="manual"]').disabled);
+    u.$('[data-id="rearm"]').click();
+    assert(u.$('[data-id="rearm"]') !== null);
+    u.transport.device.setLevel(true);
+    u.t.ms += 6000;
+    u.store.tick();
+    u.run(1);
+    u.$('[data-id="rearm"]').click();
+    equal(u.$('[data-id="rearm"]'), null);
+    u.run(2);
+    equal(u.pill('circ'), 'ENCENDIDO');
   });
   test('pantalla: un texto recibido no se interpreta como HTML', function () {
     var u = mount();

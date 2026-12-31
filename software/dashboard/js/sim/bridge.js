@@ -3,7 +3,7 @@
 (function (HAS) {
   'use strict';
 
-  var RETAINED = ['estado', 'actuadores', 'dosis', 'ajustes', 'calibracion']
+  var RETAINED = ['estado', 'actuadores', 'dosis', 'ajustes', 'calibracion', 'perfil', 'equipo']
     .map(function (k) { return HAS.TOPICS[k]; });
 
   HAS.connectSimDevice = function (url, options) {
