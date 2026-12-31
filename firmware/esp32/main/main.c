@@ -16,8 +16,7 @@
 #include "has_bridge.h"
 #include "has_proto.h"
 #include "has_sim.h"
-
-#define TZ_MIN (-180)  // Argentina
+#include "updater.h"
 
 static const char *TAG = "has";
 static QueueHandle_t queue;
@@ -41,16 +40,23 @@ void app_post(msg_type_t type, const char *data, int len)
 
 static int64_t millis(void) { return esp_timer_get_time() / 1000; }
 
-static void publish(const char *topic, const char *payload, int qos, bool retain)
+void app_pause_usb_mirror(void) { usb_mirror = false; }
+
+static int publish(const char *topic, const char *payload, int qos, bool retain)
 {
+    // La respuesta del STM32 es para el ESP32, no para el dashboard.
+    if (!strcmp(topic, "has/actualizacion")) {
+        updater_stm32_reply(payload);
+        return 1;
+    }
     if (usb_mirror) printf("@%s %s\n", topic, payload);
-    net_publish(topic, payload, qos, retain);
+    return net_publish(topic, payload, qos, retain);
 }
 
 static void notify(const char *msg, bool urgent)
 {
-    // El servicio de avisos al celular todavía no está definido.
     ESP_LOGW(TAG, "AVISO%s: %s", urgent ? " URGENTE" : "", msg);
+    avisos_send(msg, urgent);
 }
 
 #if CONFIG_HAS_LINK_USB
@@ -136,8 +142,8 @@ static void stm32_poll(void)
 
 static void print_status(void)
 {
-    printf("stm32=%s wifi=%d mqtt=%d usb=%d descartadas=%lu memoria_libre=%lu\n", has_bridge_state(),
-           net_wifi_up(), net_mqtt_up(), usb_mirror, (unsigned long)has_bridge_dropped(),
+    printf("stm32=%s wifi=%d mqtt=%d usb=%d descartadas=%lu pendientes=%d avisos=%d memoria_libre=%lu\n", has_bridge_state(),
+           net_wifi_up(), net_mqtt_up(), usb_mirror, (unsigned long)has_bridge_dropped(), has_bridge_pending(), avisos_pending(),
            (unsigned long)esp_get_free_heap_size());
 }
 
@@ -147,8 +153,16 @@ static void handle(const msg_t *m)
     case MSG_STM32_LINE:
         has_bridge_from_stm32(m->data, millis());
         break;
-    case MSG_MQTT_CMD:
-        if (!has_bridge_from_mqtt(m->data, m->len)) ESP_LOGW(TAG, "Comando inválido");
+    case MSG_MQTT_CMD: {
+        cJSON *cmd = cJSON_ParseWithLength(m->data, m->len);
+        const cJSON *fw = cJSON_GetObjectItemCaseSensitive(cmd, "fw");
+        if (fw) updater_command(fw);
+        else if (!has_bridge_from_mqtt(m->data, m->len)) ESP_LOGW(TAG, "Comando inválido");
+        cJSON_Delete(cmd);
+        break;
+    }
+    case MSG_MQTT_ACK:
+        has_bridge_published(atoi(m->data));
         break;
     case MSG_USB_ON:
         usb_mirror = true;
@@ -184,6 +198,7 @@ void app_main(void)
 #endif
     stm32_start();
     net_start();
+    avisos_start();
     console_start();
     ESP_LOGI(TAG, "Listo. Escribir 'ayuda' para ver los comandos.");
 
@@ -195,6 +210,7 @@ void app_main(void)
             free(m.data);
         }
         stm32_poll();
+        updater_poll();
         has_bridge_tick(millis());
         has_bridge_set_link(net_wifi_up(), net_mqtt_up());
         // La hora se repite cada hora una vez que se tiene.

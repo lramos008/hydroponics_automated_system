@@ -15,6 +15,8 @@
     calibracion: 'has/calibracion',
     perfil: 'has/perfil',
     equipo: 'has/equipo',
+    registro: 'has/registro',
+    actualizacion: 'has/actualizacion',
     cmd: 'has/cmd'
   };
 

@@ -32,4 +32,12 @@ menu "HAS"
         default 18 if IDF_TARGET_ESP32S3
         default 20
 
+    config HAS_BOOT0
+        int "Pin a BOOT0 del STM32"
+        default 4
+
+    config HAS_NRST
+        int "Pin a NRST del STM32"
+        default 5
+
 endmenu

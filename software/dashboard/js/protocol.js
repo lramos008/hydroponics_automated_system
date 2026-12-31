@@ -47,7 +47,10 @@
   parsers.ajustes = settings;
   parsers.perfil = function (d) { return HAS.checkProfile(d); };
   parsers.equipo = function (d) {
-    return typeof d.encoder === 'boolean' && typeof d.hora === 'boolean' ? { encoder: d.encoder, hora: d.hora } : null;
+    if (typeof d.encoder !== 'boolean' || typeof d.hora !== 'boolean') return null;
+    var out = { encoder: d.encoder, hora: d.hora };
+    if (/^\d{1,3}(\.\d{1,3}){0,2}$/.test(d.version)) out.version = d.version;
+    return out;
   };
   parsers.calibracion = function (d) {
     if (HAS.CAL_PHASES.indexOf(d.fase) < 0) return null;
@@ -85,6 +88,27 @@
   }
   parsers.alarmas = event;
   parsers.eventos = event;
+
+  parsers.registro = function (d) {
+    var line = function (l) { return typeof l === 'string' && l.length <= 200 && !/[\r\n]/.test(l); };
+    if (d.tipo === 'rango') {
+      if (typeof d.primero !== 'string' || typeof d.ultimo !== 'string') return null;
+      return { tipo: 'rango', primero: d.primero, ultimo: d.ultimo };
+    }
+    if (typeof d.dia !== 'string' || (d.tipo !== 'datos' && d.tipo !== 'eventos')) return null;
+    if (!isNum(d.desde) || !Array.isArray(d.lineas) || !d.lineas.every(line)) return null;
+    return { dia: d.dia, tipo: d.tipo, desde: d.desde, lineas: d.lineas, fin: d.fin === true };
+  };
+
+  var UPDATE_PHASES = ['subiendo', 'listo', 'preparando', 'borrando', 'grabando', 'verificando', 'ok', 'error'];
+  parsers.actualizacion = function (d) {
+    if (UPDATE_PHASES.indexOf(d.fase) < 0) return null;
+    var out = { fase: d.fase };
+    if (isNum(d.p)) out.p = d.p;
+    if (isNum(d.off)) out.off = d.off;
+    if (typeof d.msg === 'string') out.msg = d.msg.slice(0, 200);
+    return out;
+  };
 
   // Devuelve { type, data } o null.
   HAS.parseMessage = function (topic, payload) {

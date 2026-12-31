@@ -1,0 +1,6 @@
+# nvs queda donde estaba: no se pierde la red guardada.
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  1500K,
+# Firmware del STM32 recibido del dashboard, antes de grabarlo.
+stm32fw,  data, 0x40,    0x190000, 384K,

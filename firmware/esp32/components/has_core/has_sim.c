@@ -20,6 +20,7 @@
 #define CAL_TIMEOUT_S 600.0
 #define IDEAL_SLOPE 59.16
 #define MANUAL_TIMEOUT_S 900.0
+#define UPDATE_WAIT_S 30
 
 enum { CIRC, AIRE, LUZ, NUT_A, NUT_B, PH_DOWN, FAN, NLOADS };
 enum { OFF, ARRANCANDO, ON, FALLA };
@@ -77,6 +78,8 @@ static struct {
     double epoch_at;      // valor de t cuando llegó la hora
     int day;
     cal_t cal;
+    char version[16];
+    double updating;  // segundos que quedan esperando el reinicio
 } s;
 
 // ---- salida --------------------------------------------------------------
@@ -188,6 +191,7 @@ static void send_device(void)
     cJSON *d = cJSON_CreateObject();
     cJSON_AddBoolToObject(d, "encoder", s.encoder);
     cJSON_AddBoolToObject(d, "hora", s.epoch_local != 0);
+    cJSON_AddStringToObject(d, "version", s.version);
     send("equipo", d);
 }
 
@@ -675,8 +679,127 @@ static void sim_controls(const cJSON *c)
     }
 }
 
+// ---- registros de la SD (inventados) ---------------------------------------
+
+#define LOG_DAYS 30      // días que "hay" en la SD simulada
+#define LOG_BLOCK 850    // bytes de líneas por mensaje, para no pasar HAS_LINE_MAX
+
+// Días desde 1970-01-01 (calendario gregoriano).
+static int64_t day_number(int y, int m, int d)
+{
+    y -= m <= 2;
+    int era = y / 400, yoe = y - era * 400;
+    int doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+    return (int64_t)era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+}
+
+// Línea n del día, sin la fecha. Siempre la misma para el mismo día.
+static void data_line(char *out, size_t size, int64_t day, int n)
+{
+    double h = n / 60.0, w = (day % 7) * 0.9 + h * 0.26;
+    int lit = h >= 6 && h < 22;
+    snprintf(out, size, "%02d:%02d;%.2f;%.2f;%.1f;%.1f;%.0f;%.1f;%.1f;1;auto", n / 60, n % 60,
+             6.1 + 0.25 * sin(w), 1.2 + 0.12 * sin(w * 0.7), 21 + 1.5 * sin((h - 9) * 0.26),
+             24.5 + 3 * sin((h - 9) * 0.26), 58 + 8 * sin(w * 0.5), lit ? 14.2 : 0.2, 4.2 + 0.1 * sin(n * 0.4));
+}
+
+static const struct { int minute; const char *line; } LOG_EVENTS[] = {
+    {360, "06:00;evento;luz;Encendido automático"},
+    {555, "09:15;evento;nut_a;Dosis aplicada"},
+    {555, "09:15;evento;nut_b;Dosis aplicada"},
+    {870, "14:30;evento;fan;Encendido automático"},
+    {1005, "16:45;evento;fan;Apagado automático"},
+    {1320, "22:00;evento;luz;Apagado automático"},
+};
+
+// {"tipo":"rango"}: el día más viejo y el más nuevo que hay ("" si no hay).
+static void send_range(void)
+{
+    char from[11] = "", to[11] = "";
+    int64_t now = now_local();
+    if (now) {
+        time_t first = (time_t)((now / 86400 - (LOG_DAYS - 1)) * 86400), last = (time_t)now;
+        strftime(from, sizeof(from), "%Y-%m-%d", gmtime(&first));
+        strftime(to, sizeof(to), "%Y-%m-%d", gmtime(&last));
+    }
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddStringToObject(out, "tipo", "rango");
+    cJSON_AddStringToObject(out, "primero", from);
+    cJSON_AddStringToObject(out, "ultimo", to);
+    send("registro", out);
+}
+
+// {"dia":"AAAA-MM-DD","tipo":"datos"|"eventos","desde":N}
+static void send_record(const cJSON *req)
+{
+    const cJSON *dia = cJSON_GetObjectItemCaseSensitive(req, "dia");
+    const cJSON *tipo = cJSON_GetObjectItemCaseSensitive(req, "tipo");
+    const cJSON *desde = cJSON_GetObjectItemCaseSensitive(req, "desde");
+    int y, m, d;
+    if (cJSON_IsString(tipo) && !strcmp(tipo->valuestring, "rango")) {
+        send_range();
+        return;
+    }
+    if (!cJSON_IsString(dia) || strlen(dia->valuestring) != 10 || !cJSON_IsString(tipo) ||
+        !cJSON_IsNumber(desde) || desde->valueint < 0 ||
+        sscanf(dia->valuestring, "%4d-%2d-%2d", &y, &m, &d) != 3) {
+        return;
+    }
+    int events = !strcmp(tipo->valuestring, "eventos");
+    if (!events && strcmp(tipo->valuestring, "datos")) return;
+
+    int64_t now = now_local(), day = day_number(y, m, d);
+    int64_t age = now / 86400 - day;
+    // Minutos registrados de ese día: hoy, hasta ahora; sin hora o fuera de la SD, ninguno.
+    int minutes = !now || age < 0 || age >= LOG_DAYS ? 0 : age ? 1440 : (int)(now % 86400 / 60) + 1;
+    int count = minutes;
+    if (events) {
+        count = 0;
+        while (count < (int)(sizeof(LOG_EVENTS) / sizeof(LOG_EVENTS[0])) && LOG_EVENTS[count].minute < minutes) count++;
+    }
+
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddStringToObject(out, "dia", dia->valuestring);
+    cJSON_AddStringToObject(out, "tipo", tipo->valuestring);
+    cJSON_AddNumberToObject(out, "desde", desde->valueint);
+    cJSON *lines = cJSON_AddArrayToObject(out, "lineas");
+    int n = desde->valueint;
+    size_t used = 0;
+    for (; n < count; n++) {
+        char text[96];
+        if (events) snprintf(text, sizeof(text), "%s", LOG_EVENTS[n].line);
+        else data_line(text, sizeof(text), day, n);
+        used += strlen(text) + 3;
+        if (used > LOG_BLOCK) break;
+        cJSON_AddItemToArray(lines, cJSON_CreateString(text));
+    }
+    cJSON_AddBoolToObject(out, "fin", n >= count);
+    send("registro", out);
+}
+
 static void command(const cJSON *cmd)
 {
+    // Antes de actualizar el firmware: apaga las cargas y espera el reinicio.
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "actualizar"))) {
+        const char *reason = s.safe ? "El equipo está en modo Seguro"
+                             : s.cal.fase != CAL_INACTIVA ? "Hay una calibración en curso" : NULL;
+        cJSON *d = cJSON_CreateObject();
+        cJSON_AddBoolToObject(d, "lista", !reason);
+        if (reason) {
+            cJSON_AddStringToObject(d, "motivo", reason);
+        } else {
+            for (int id = 0; id < NLOADS; id++) stop_load(id);
+            send_loads();
+            s.updating = UPDATE_WAIT_S;
+        }
+        send("actualizacion", d);
+        return;
+    }
+    const cJSON *log_request = cJSON_GetObjectItemCaseSensitive(cmd, "registro");
+    if (cJSON_IsObject(log_request)) {
+        send_record(log_request);  // solo lee: no cambia el estado del equipo
+        return;
+    }
     const cJSON *cal = cJSON_GetObjectItemCaseSensitive(cmd, "cal");
     const cJSON *modo = cJSON_GetObjectItemCaseSensitive(cmd, "modo");
     const cJSON *ajustes = cJSON_GetObjectItemCaseSensitive(cmd, "ajustes");
@@ -764,6 +887,12 @@ void has_sim_init(has_sim_tx_t tx, void *ctx)
     s.nivel = 1;
     s.last_dose = -SETTLE_S;
     s.day = -1;
+    strcpy(s.version, "1.0");
+}
+
+void has_sim_set_version(const char *version)
+{
+    snprintf(s.version, sizeof(s.version), "%s", version);
 }
 
 void has_sim_rx(char *line)
@@ -825,7 +954,9 @@ void has_sim_step(double dt)
         s.dirty = 1;
     }
     check_safe();
-    if (!s.manual) automatic();
+    // Si el reinicio para actualizar no llega, sigue funcionando.
+    if (s.updating > 0) s.updating -= dt;
+    else if (!s.manual) automatic();
     supervise(dt);
     check_safe();
     count_light(dt);

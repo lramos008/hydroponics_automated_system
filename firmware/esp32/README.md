@@ -52,6 +52,32 @@ powershell -ExecutionPolicy Bypass -File firmware\esp32\tools\configurar_wifi.ps
 Carga la red en la placa, genera la clave del broker (en `local\`, fuera de git),
 abre el dashboard y deja Mosquitto corriendo.
 
+## Avisos al celular (Telegram)
+
+1. En Telegram, hablar con `@BotFather`, mandar `/newbot` y seguir los pasos.
+2. Abrir el bot creado y mandarle cualquier mensaje.
+3. Con el simulador cerrado, doble clic en `tools\Conectar Telegram.cmd` y pegar la clave del bot.
+
+Llega un mensaje de prueba. La clave queda guardada en la placa (sin cifrar). `telegram off` en la consola lo desactiva.
+
+## Dashboard en el celular
+
+Con el WiFi ya configurado, doble clic en `tools\Dashboard en el celular.cmd`. La primera vez pide una
+clave; después muestra la dirección para abrir en el celular, que tiene que estar en la misma red.
+
+## Registros de la SD
+
+En el dashboard, la tarjeta "Registros" trae los últimos días o un período y los guarda en CSV.
+El STM32 simulado inventa los registros de los últimos 30 días.
+
+## Actualizar el STM32
+
+En el dashboard, "Actualización del equipo" ofrece la versión del paquete (`software/dashboard/js/paquete.js`) si es más nueva. El paquete se arma con `python tools/armar_paquete.py <versión> "<novedades>" [firmware.bin]`; sin `.bin` sale uno de prueba. Para instalar un archivo suelto, agregar `?tecnico` a la dirección. El protocolo está en [08_protocols.md](../../docs/system_description/08_protocols.md).
+
+- Con `HAS_LINK_UART`: BOOT0 en GPIO4 y NRST en GPIO5 (se cambian en `menuconfig`).
+- Con el simulador (`HAS_LINK_USB`), `tools/stm32_simulado.py` imita el bootloader. `python tools/firmware_de_prueba.py` genera `local/prueba_stm32.bin`, y con `--fallar-grabacion` la primera grabación se corta a la mitad.
+- La partición `stm32fw` (`partitions.csv`) guarda el archivo recibido. Al pasar a esta tabla la red guardada se conserva.
+
 ## Tests
 
 | Qué | Cómo |
@@ -63,4 +89,4 @@ Por WiFi: `prueba_integral.py --puerto-broker 1884` (puerto sin clave, solo desd
 
 ## Consola USB
 
-`wifi`, `broker`, `estado`, `usb on|off`, `cmd {json}`, `hora <epoch>`; `ayuda` los lista.
+`wifi`, `broker`, `telegram`, `aviso`, `estado`, `usb on|off`, `cmd {json}`, `hora <epoch>`; `ayuda` los lista.

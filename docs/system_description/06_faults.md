@@ -20,9 +20,25 @@ Se apaga o se bloquea solo lo que falló y se avisa.
 | Aireación, luz o ventilador | Solo esa carga |
 | Sin WiFi o sin PC | Nada: el equipo sigue funcionando |
 
+## Avisos al celular
+
+Decidido (2026-12-31): van por un bot de **Telegram** y los manda el ESP32 directo por internet, sin depender de la PC.
+
+- Las fallas graves salen marcadas como urgentes y con la hora.
+- Si no hay conexión, se reintentan hasta que salen. Se guardan hasta 8.
+
+## Alarmas y eventos durante un corte
+
+Decidido (2026-12-31): el ESP32 guarda las alarmas y los eventos hasta que el broker confirma que los recibió, y los vuelve a enviar al reconectar. Salen con la hora en que ocurrieron, no con la del envío.
+
+- Guarda hasta 32. Si se llena, descarta el más viejo.
+- Un mensaje puede llegar repetido si se cortó justo antes de la confirmación.
+- Se guardan en RAM: se pierden si el ESP32 se reinicia o se corta la luz.
+- Las mediciones no se guardan (enseguida llega otra) y los estados se vuelven a pedir al STM32.
+
 ## A definir
 
-- Con qué servicio se manda el aviso y quién lo envía (propuesta: el ESP32, sin depender de la PC).
+- Qué hacer si no hay conexión durante mucho tiempo o el ESP32 se reinicia: hoy los avisos pendientes se guardan en RAM y se pierden.
 
 ## Cortes de luz
 

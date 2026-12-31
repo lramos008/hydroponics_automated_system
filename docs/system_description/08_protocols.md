@@ -37,14 +37,18 @@ El código del formato (`components/has_core/has_proto.c`) es C sin dependencias
 | `lecturas` | corriente o rpm por carga | cada 1 s | `has/lecturas` |
 | `actuadores` | modo, causa de Seguro y estado de las cargas | al cambiar | retenido |
 | `perfil` | perfil en uso | al cambiar | retenido |
-| `equipo` | encoder en uso, hora válida | al cambiar | retenido |
+| `equipo` | encoder en uso, hora válida, `version` del firmware | al cambiar | retenido |
 | `dosis` | dosis del día y límite | al cambiar | retenido |
 | `calibracion` | fase de la calibración | al cambiar | retenido |
 | `ajustes` | parte del perfil que usa el dashboard actual | al cambiar | retenido |
 | `alarmas` | `{"hora","msg","carga"}` | al ocurrir | QoS 1 |
+| `registro` | un bloque de la SD ([registros](#registros)) | a pedido | QoS 0 |
 | `eventos` | `{"hora","msg","carga"}` | al ocurrir | QoS 1 |
-| `aviso` | `{"msg","urgente"}` | ver abajo | va al celular, no a la PC |
-| `hola` | `{}` | al arrancar | el ESP32 responde `hora` y `enlace` |
+| `actualizacion` | `{"lista":true}` o `{"lista":false,"motivo":"…"}` | ante `actualizar` | lo consume el ESP32 |
+| `aviso` | `{"msg","urgente"}` | ver abajo | va al celular (Telegram), no a la PC |
+| `hola` | `{}` | al arrancar | el ESP32 responde `hora`, `enlace` y `pedir` |
+
+Las `alarmas` y los `eventos` se guardan en el ESP32 hasta que el broker confirma (PUBACK de QoS 1); los que quedan sin confirmar se vuelven a publicar al reconectar, en orden ([fallas](06_faults.md)). Se guardan hasta 32, de menos de 256 caracteres cada uno. La confirmación es del broker, no del dashboard: si el dashboard no está conectado en ese momento, no los recibe.
 
 `aviso` se manda en los tres casos de la arquitectura: falla grave (`urgente: true`), regreso después de un corte y regreso automático desde Manual.
 
@@ -55,11 +59,11 @@ El código del formato (`components/has_core/has_proto.c`) es C sin dependencias
 | `cmd` | lo que llegó por `has/cmd`, sin cambios | al llegar |
 | `hora` | `{"epoch":<UTC en s>,"tz_min":-180}` | al tener hora, cada 1 h y ante `hola` |
 | `enlace` | `{"wifi":true,"mqtt":false}` | al cambiar y ante `hola` |
-| `pedir` | `{}` | al conectar el broker: el STM32 vuelve a mandar todo lo retenido |
+| `pedir` | `{}` | al conectar el broker y ante `hola`: el STM32 vuelve a mandar todo lo retenido |
 
 ## 2. ESP32 ↔ PC (MQTT)
 
-- Broker Mosquitto en la PC: ESP32 por 1883 (con usuario y clave), dashboard por WebSockets en 9001.
+- Broker Mosquitto en la PC: ESP32 por 1883 (con usuario y clave), dashboard por WebSockets en 9001 (solo desde la PC) y en 9002 para el celular (con clave; solo puede leer `has/#` y publicar `has/cmd`).
 - Cada tipo `X` se publica en `has/X` con el contenido de `d`. Mediciones con QoS 0; el resto, QoS 1.
 - El ESP32 se suscribe a `has/cmd` e ignora los comandos retenidos: un comando viejo no se ejecuta.
 - `has/estado` (retenido, texto) lo genera el ESP32: `online`; `simulado` si los datos son inventados; `offline` si el STM32 calla más de 15 s o, por Last Will, si se cae el ESP32.
@@ -117,8 +121,46 @@ Un objeto con una sola orden:
 | Perfil completo | `{"perfil":{…}}` | falta un valor, está fuera de rango o se usa el encoder |
 | Ajustes sueltos | `{"ajustes":{"ph_max":6.3,"ec_min":1.1,"luz_on":"07:00","luz_off":"23:00"}}` | igual que el perfil |
 | Calibración | `{"cal":"iniciar","sensor":"ec","temp":25}`; `capturar`, `guardar`, `cancelar`, `terminar` | está fuera de secuencia |
+| Registros | `{"registro":{"dia":"2026-12-30","tipo":"datos","desde":0}}` | está mal formado (no responde) |
+| Prepararse para actualizar (la manda el ESP32) | `{"actualizar":true}` | está en Seguro o calibrando |
 
 La lista de perfiles vive en la PC; el equipo solo guarda el que está en uso ([perfiles](03_plant_presets.md)).
+
+### Registros
+
+El dashboard pide un día y un tipo (`datos` o `eventos`) a partir de una línea; el STM32 responde con un bloque:
+
+```json
+{"dia":"2026-12-30","tipo":"datos","desde":0,"lineas":["00:00;6.10;1.20;21.0;24.5;58;14.2;4.2;1;auto"],"fin":false}
+```
+
+- `datos`: `hora;ph;ec;t_agua;t_amb;hum;luz;flujo;nivel;modo`, con punto decimal.
+- `eventos`: `hora;tipo;carga;mensaje`. El mensaje no puede llevar `;`.
+- `desde` es el número de línea, desde 0. El bloque lleva las líneas que entren en un mensaje (hasta unos 850 bytes) y `fin` indica que no quedan más.
+- Un día sin registros responde `"lineas":[]` y `"fin":true`.
+- Para saber desde cuándo hay, el dashboard manda `{"registro":{"tipo":"rango"}}` y el STM32 responde `{"tipo":"rango","primero":"2026-12-02","ultimo":"2026-12-31"}` (vacíos si no hay ninguno).
+- El pedido no cambia nada en el equipo. Si un bloque no llega en 4 s, el dashboard lo vuelve a pedir, hasta 20 veces (unos 80 s).
+
+El ESP32 no guarda estos bloques.
+
+### Actualización del STM32
+
+Los comandos `fw` los atiende el ESP32 y no llegan al STM32:
+
+| Comando | Qué hace |
+|---|---|
+| `{"fw":{"inicio":{"size":65536,"crc":123}}}` | prepara la memoria; `crc` es CRC-32 |
+| `{"fw":{"off":0,"data":"<base64>"}}` | un pedazo de hasta 600 bytes, en orden |
+| `{"fw":{"grabar":true}}` | graba lo recibido |
+| `{"fw":{"cancelar":true}}` | descarta el envío |
+
+El ESP32 contesta en `has/actualizacion` con `{"fase":…}`: `subiendo` (con `off`, el pedazo que espera, y `p`, el porcentaje), `listo`, `preparando`, `borrando`, `grabando`, `verificando`, `ok` o `error` (con `msg`). `ok` y `error` van con QoS 1 y, si no hay conexión, salen al reconectar.
+
+Para grabar, el ESP32 pide `actualizar` al STM32, lo reinicia en el bootloader (BOOT0 y NRST), pasa la UART a paridad par y usa el protocolo de la [AN3155](https://www.st.com/resource/en/application_note/an3155-usart-protocol-used-in-the-stm32-bootloader-stmicroelectronics.pdf): identifica el chip, borra los sectores necesarios, graba, relee para verificar y lo reinicia. Rechaza un archivo cuya tabla de vectores no corresponda a un F401.
+
+Al aceptar `actualizar`, el STM32 apaga las cargas y espera el reinicio hasta 30 s; si no llega, sigue funcionando.
+
+Con el STM32 simulado no hay pines: el ESP32 escribe `@BOOT entrar` y `@BOOT salir` por el USB, y la PC imita el bootloader en el medio.
 
 ### Solo con el STM32 simulado
 
@@ -127,6 +169,5 @@ La lista de perfiles vive en la PC; el equipo solo guarda el que está en uso ([
 ## Pendiente
 
 - `ajustes`: el dashboard ya usa `perfil`; se puede quitar.
-- Servicio de avisos al celular: el ESP32 recibe `aviso` pero todavía no lo envía.
-- Cifrado del enlace con el broker (hoy es solo para red local).
+- Cifrado del enlace con el broker y de la página del celular (hoy es solo para red local).
 - Confirmar el modo de luz por defecto y el umbral del sensor.

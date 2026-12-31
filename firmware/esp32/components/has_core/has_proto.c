@@ -52,6 +52,10 @@ const has_topic_t *has_topic_find(const char *type)
         {"ajustes", true, 1},    {"calibracion", true, 1},
         {"perfil", true, 1},     {"equipo", true, 1},
         {"alarmas", false, 1},   {"eventos", false, 1},
+        // Bloques de la SD a pedido: si se pierde uno, el dashboard lo vuelve a pedir.
+        {"registro", false, 0},
+        // Respuesta al pedido de actualizar el firmware del STM32.
+        {"actualizacion", false, 0},
     };
     for (size_t i = 0; i < sizeof(topics) / sizeof(topics[0]); i++) {
         if (type && strcmp(type, topics[i].type) == 0) {

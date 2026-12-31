@@ -1,0 +1,26 @@
+22:59:39 inicio: stm32=simulado wifi=1 mqtt=1 usb=0 descartadas=0 memoria_libre=243520
+23:04:25 hueco de 3.3 s
+23:04:42 hueco de 3.0 s
+23:06:21 hueco de 3.9 s
+23:07:34 hueco de 3.4 s
+23:09:00 hueco de 3.2 s
+23:13:37 hueco de 6.6 s
+23:14:35 hueco de 3.4 s
+23:18:54 hueco de 3.4 s
+23:21:09 hueco de 3.4 s
+23:22:02 hueco de 3.5 s
+23:27:35 hueco de 3.4 s
+23:30:13 parcial: {'sensores': 1806, 'huecos': 11, 'mayor': 6.6128129959106445, 'comandos': 60, 'sin_respuesta': 0, 'peor_ms': 2987.778663635254}
+23:31:52 hueco de 3.4 s
+23:34:12 hueco de 3.3 s
+23:36:28 hueco de 3.3 s
+23:38:32 hueco de 3.3 s
+23:45:08 hueco de 37.5 s
+23:45:09 estado: offline
+23:45:12 estado: simulado
+23:45:12 hueco de 3.7 s
+23:45:12 estado: simulado
+23:51:41 hueco de 3.2 s
+23:55:50 hueco de 3.3 s
+
+[killed]

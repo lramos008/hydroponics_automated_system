@@ -8,6 +8,9 @@ typedef void (*has_sim_tx_t)(const char *line, void *ctx);
 
 void has_sim_init(has_sim_tx_t tx, void *ctx);
 
+// Versión que informa (por defecto "1.0").
+void has_sim_set_version(const char *version);
+
 // Línea que llega del ESP32 (se modifica al analizarla).
 void has_sim_rx(char *line);
 

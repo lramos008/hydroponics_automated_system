@@ -37,19 +37,8 @@ $mqttPass = [IO.File]::ReadAllText($passFile).Trim()
 $users = Join-Path $local 'mosquitto.passwd'
 & "$mosquitto\mosquitto_passwd.exe" -c -b $users has $mqttPass
 
-$conf = Join-Path $local 'mosquitto.conf'
-@"
-per_listener_settings true
-persistence false
-listener 1883
-allow_anonymous false
-password_file $users
-listener 1884 localhost
-allow_anonymous true
-listener 9001 localhost
-protocol websockets
-allow_anonymous true
-"@ | Set-Content -LiteralPath $conf -Encoding ascii
+. (Join-Path $PSScriptRoot 'broker.ps1')
+$conf = Write-BrokerConf $local
 
 # IP de esta PC en la red (la interfaz que tiene salida).
 $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress

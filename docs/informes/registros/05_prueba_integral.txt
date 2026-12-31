@@ -1,0 +1,44 @@
+OK    llega has/estado
+OK    llega has/perfil
+OK    llega has/actuadores
+OK    llega has/dosis
+OK    llega has/calibracion
+OK    llega has/equipo
+OK    llegan mediciones
+OK    llegan lecturas de las cargas
+OK    en Automático rechaza accionar una carga
+OK    pasa a Manual
+OK    enciende el ventilador
+OK    apaga el ventilador
+OK    vuelve a Automático
+OK    falla de circulación: modo Seguro
+OK    no rearma con la causa presente
+OK    rearma y vuelve a circular
+OK    tanque vacío: modo Seguro
+OK    rearma al reponer la solución
+OK    falla menor: solo esa carga, sin Seguro
+OK    rearma la carga en falla
+OK    pH alto: dosifica corrector
+OK    avisa que se usa el encoder
+OK    con el encoder en uso rechaza el perfil
+OK    cambia el perfil
+OK    rechaza un perfil fuera de rango
+OK    acepta ajustes sueltos
+OK    modo Sensor, oscuro: lámpara encendida
+OK    modo Sensor, con luz natural: apagada
+OK    vuelve al perfil lechuga
+OK    calibración de ph: modo Calibración
+OK    calibración de ph: paso 1 estable
+OK    calibración de ph: paso 2 estable
+OK    calibración de ph: resultado correcto
+OK    calibración de ph: guardada
+OK    calibración de ph: vuelve a Automático
+OK    calibración de ec: modo Calibración
+OK    calibración de ec: paso 1 estable
+OK    calibración de ec: paso 2 estable
+OK    calibración de ec: resultado correcto
+OK    calibración de ec: guardada
+OK    calibración de ec: vuelve a Automático
+OK    sigue publicando después de comandos inválidos
+
+0 fallas

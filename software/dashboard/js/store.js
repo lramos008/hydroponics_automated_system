@@ -16,6 +16,9 @@
       lastData: null,       // ms del último mensaje de sensores
       sensors: {}, readings: {}, mode: null, loads: {}, doses: null, settings: null, cal: null,
       profile: null, encoder: false, cause: null,
+      record: null,         // último bloque de registros recibido
+      update: null,         // último aviso de la actualización del equipo
+      version: null,        // versión instalada en el equipo
       history: [],          // { t, ph, ec }
       events: [],           // más nuevo primero
       faultMsg: {},         // id de carga -> última alarma
@@ -53,7 +56,9 @@
       lecturas: function (d) { Object.assign(state.readings, d); },
       actuadores: function (d) { state.mode = d.modo; state.cause = d.causa || null; Object.assign(state.loads, d.cargas); },
       perfil: function (d) { state.profile = d; },
-      equipo: function (d) { state.encoder = d.encoder; },
+      equipo: function (d) { state.encoder = d.encoder; state.version = d.version || null; },
+      registro: function (d) { state.record = d; },
+      actualizacion: function (d) { state.update = d; },
       dosis: function (d) { state.doses = d; },
       ajustes: function (d) { state.settings = d; },
       calibracion: function (d) { state.cal = d; },

@@ -1,0 +1,20 @@
+09:19:18 antes del corte: stm32=offline wifi=1 mqtt=1 usb=0 descartadas=0 pendientes=0 memoria_libre=235016
+09:19:18 STM32 -> eventos control: con enlace
+09:19:18 PC <- has/eventos {"hora":"09:19:18","msg":"control: con enlace"}
+09:19:22 BROKER CORTADO
+09:19:27 STM32 -> eventos evento 1 durante el corte
+09:19:28 STM32 -> eventos evento 2 durante el corte
+09:19:29 STM32 -> eventos evento 3 durante el corte
+09:19:30 STM32 -> alarmas alarma durante el corte
+09:20:18 antes de restablecer: stm32=offline wifi=1 mqtt=0 usb=0 descartadas=0 pendientes=4 memoria_libre=235472
+09:20:19 BROKER RESTABLECIDO
+09:20:28 PC <- has/eventos {"hora":"09:19:27","msg":"evento 1 durante el corte"}
+09:20:28 PC <- has/eventos {"hora":"09:19:28","msg":"evento 2 durante el corte"}
+09:20:28 PC <- has/eventos {"hora":"09:19:29","msg":"evento 3 durante el corte"}
+09:20:28 PC <- has/alarmas {"hora":"09:19:30","msg":"alarma durante el corte"}
+09:21:01 después: stm32=offline wifi=1 mqtt=1 usb=0 descartadas=0 pendientes=0 memoria_libre=234944
+control: con enlace    recibido 1 vez/veces
+evento 1               recibido 1 vez/veces
+evento 2               recibido 1 vez/veces
+evento 3               recibido 1 vez/veces
+alarma durante         recibido 1 vez/veces

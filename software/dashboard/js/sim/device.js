@@ -177,7 +177,7 @@
       if (cal.active()) delete out[cal.sensor];
       send('sensores', out);
     }
-    function sendDevice() { send('equipo', { encoder: sim.encoder, hora: true }); }
+    function sendDevice() { send('equipo', { encoder: sim.encoder, hora: true, version: sim.version || '1.0' }); }
     function sendCalibration() { send('calibracion', cal.message()); }
 
     function publishLoads() {
@@ -226,9 +226,74 @@
       send('lecturas', readings());
     };
 
+    // Registros inventados de los últimos 30 días, uno por minuto.
+    var LOG_EVENTS = [[360, '06:00;evento;luz;Encendido automático'], [555, '09:15;evento;nut_a;Dosis aplicada'],
+      [1320, '22:00;evento;luz;Apagado automático']];
+    function sendRecord(q) {
+      var days = HAS.lastDays(30, clock());
+      if (q && q.tipo === 'rango') {
+        send('registro', { tipo: 'rango', primero: days[0], ultimo: days[days.length - 1] });
+        return;
+      }
+      if (!q || (q.tipo !== 'datos' && q.tipo !== 'eventos') || !(q.desde >= 0)) return;
+      var now = new Date(clock());
+      var minutes = days.indexOf(q.dia) < 0 ? 0
+        : q.dia === days[days.length - 1] ? now.getHours() * 60 + now.getMinutes() + 1 : 1440;
+      var all = [];
+      if (q.tipo === 'eventos') {
+        all = LOG_EVENTS.filter(function (e) { return e[0] < minutes; }).map(function (e) { return e[1]; });
+      }
+      var total = q.tipo === 'eventos' ? all.length : minutes;
+      var p = function (n) { return String(n).padStart(2, '0'); };
+      var lines = [], used = 0;
+      for (var n = q.desde; n < total; n++) {
+        var text = q.tipo === 'eventos' ? all[n]
+          : p(Math.floor(n / 60)) + ':' + p(n % 60) + ';' + (6.1 + 0.25 * Math.sin(n / 230)).toFixed(2) +
+            ';' + (1.2 + 0.12 * Math.sin(n / 330)).toFixed(2) + ';21.0;24.5;58;14.2;4.2;1;auto';
+        used += text.length + 3;
+        if (used > 850) break;
+        lines.push(text);
+      }
+      send('registro', { dia: q.dia, tipo: q.tipo, desde: q.desde, lineas: lines, fin: q.desde + lines.length >= total });
+    }
+
+    // Actualización del STM32: en el equipo real la recibe y la graba el ESP32.
+    var fw = { size: 0, received: 0, data: '' };
+    function updateFirmware(c) {
+      if (c.inicio) {
+        fw = { size: c.inicio.size, received: 0, data: '' };
+        send('actualizacion', { fase: 'subiendo', off: 0, p: 0 });
+      } else if (typeof c.data === 'string' && c.off === fw.received) {
+        fw.data += atob(c.data);
+        fw.received = fw.data.length;
+        if (fw.received < fw.size) {
+          send('actualizacion', { fase: 'subiendo', off: fw.received, p: Math.floor(fw.received * 100 / fw.size) });
+        } else send('actualizacion', { fase: 'listo' });
+      } else if (c.grabar) {
+        var why = sim.safe ? 'El equipo está en modo Seguro' : cal.active() ? 'Hay una calibración en curso' : null;
+        if (why) {
+          send('actualizacion', { fase: 'error', msg: why });
+          return;
+        }
+        HAS.LOADS.forEach(function (l) { stop(l.id); });
+        publishLoads();
+        ['borrando', 'grabando', 'verificando', 'ok'].forEach(function (phase) {
+          send('actualizacion', { fase: phase, p: phase === 'borrando' ? 0 : 100 });
+        });
+        // Arranca de nuevo, en Automático y con la versión del firmware grabado.
+        var found = /HAS-VERSION=([0-9.]+)\0/.exec(fw.data);
+        if (found) sim.version = found[1];
+        sim.mode = 'auto';
+        publishLoads();
+        sendDevice();
+      }
+    }
+
     // Recibe lo que llega por has/cmd. El equipo decide si lo permite.
     sim.command = function (cmd) {
       if (!cmd || typeof cmd !== 'object') return;
+      if (cmd.registro) { sendRecord(cmd.registro); return; }
+      if (cmd.fw) { updateFirmware(cmd.fw); return; }
       if (cmd.cal !== undefined) {
         var rejected = cal.command(cmd);
         if (rejected) log('Rechazado: ' + rejected);

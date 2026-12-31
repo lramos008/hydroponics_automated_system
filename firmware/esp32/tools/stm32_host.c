@@ -12,10 +12,11 @@ static void tx(const char *line, void *ctx)
     fflush(stdout);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     char line[HAS_LINE_MAX + 2];
     has_sim_init(tx, NULL);
+    if (argc > 1) has_sim_set_version(argv[1]);
     // Al arrancar pide la hora y el estado del enlace.
     if (has_frame_encode(line, sizeof(line), "hola", "{}") > 0) tx(line, NULL);
     while (fgets(line, sizeof(line), stdin)) {

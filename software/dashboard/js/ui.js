@@ -95,6 +95,13 @@
     var profile = HAS.mountProfile(store, send, h, storage);
     root.appendChild(profile.card);
 
+    var records = HAS.mountRecords(store, function (cmd) { transport.send(cmd); }, h);
+    root.appendChild(records.card);
+
+    var technician = /[?&]tecnico\b/.test((globalThis.location || {}).search || '');
+    var firmware = HAS.mountFirmware(store, function (cmd) { transport.send(cmd); }, h, technician, transport.kind === 'sim');
+    root.appendChild(firmware.card);
+
     // Gráficos y eventos
     function chartCard(key, title, color, bandColor) {
       var sensor = HAS.SENSORS.find(function (s) { return s.key === key; });
@@ -217,6 +224,10 @@
     store.subscribe(render);
     store.subscribe(calibration.render);
     store.subscribe(profile.render);
+    store.subscribe(records.render);
+    store.subscribe(firmware.render);
+    records.render();
+    firmware.render();
     calibration.render();
     profile.render();
     render();

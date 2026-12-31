@@ -64,6 +64,11 @@ td { padding: 2px 16px 2px 0; font-variant-numeric: tabular-nums; }
 ul { list-style: none; padding: 0; margin: 0; }
 li { padding: 2px 0; }
 li.alarm { color: var(--bad); font-weight: 600; }
+.records input { width: 150px; }
+.records a.button { border: 1px solid var(--green); border-radius: 10px; padding: 10px 14px; color: var(--green); text-decoration: none; }
+.records [hidden] { display: none; }
+.records progress { width: 100%; }
+.records .warning { color: var(--bad); }
 .sim-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 .calibration.active { border: 2px solid var(--green); }
@@ -79,6 +84,9 @@ li.alarm { color: var(--bad); font-weight: 600; }
 .calibration li { padding: 2px 0; }
 .cal-reading { font-variant-numeric: tabular-nums; }
 #sim-worn { min-height: 0; }
+
+.login { display: flex; flex-direction: column; gap: 12px; max-width: 360px; margin: 0 auto; }
+.login label { display: flex; flex-direction: column; gap: 4px; }
 
 @media (max-width: 700px) {
   .cal-actions button, .cal-actions .primary { width: 100%; }

@@ -1,4 +1,5 @@
 // WiFi, hora por SNTP y MQTT. La configuración queda en NVS (ver console.c).
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_event.h"
@@ -23,7 +24,7 @@ static esp_timer_handle_t retry;
 // El broker se cambia desde la consola mientras la tarea principal publica.
 static SemaphoreHandle_t client_lock;
 
-static void load(const char *key, char *out, size_t size)
+void config_load(const char *key, char *out, size_t size)
 {
     nvs_handle_t h;
     out[0] = '\0';
@@ -33,7 +34,7 @@ static void load(const char *key, char *out, size_t size)
     nvs_close(h);
 }
 
-static void save(const char *key, const char *value)
+void config_save(const char *key, const char *value)
 {
     nvs_handle_t h;
     ESP_ERROR_CHECK(nvs_open("has", NVS_READWRITE, &h));
@@ -60,7 +61,9 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         wifi_up = true;
         const ip_event_got_ip_t *ip = data;
-        ESP_LOGI(TAG, "WiFi conectado, IP " IPSTR, IP2STR(&ip->ip_info.ip));
+        int rssi = 0;
+        esp_wifi_sta_get_rssi(&rssi);
+        ESP_LOGI(TAG, "WiFi conectado, IP " IPSTR ", señal %d dBm", IP2STR(&ip->ip_info.ip), rssi);
     }
 }
 
@@ -81,6 +84,12 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_DISCONNECTED:
         mqtt_up = false;
         break;
+    case MQTT_EVENT_PUBLISHED: {
+        char id[12];
+        int len = snprintf(id, sizeof(id), "%d", e->msg_id);
+        app_post(MSG_MQTT_ACK, id, len);
+        break;
+    }
     case MQTT_EVENT_DATA:
         // Un comando retenido es viejo; uno partido en varios eventos es demasiado largo.
         if (!e->retain && e->data_len == e->total_data_len && e->data_len < HAS_LINE_MAX - 32 &&
@@ -96,9 +105,9 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 static void start_mqtt(void)
 {
     static char uri[128], user[64], pass[64];
-    load("uri", uri, sizeof(uri));
-    load("muser", user, sizeof(user));
-    load("mpass", pass, sizeof(pass));
+    config_load("uri", uri, sizeof(uri));
+    config_load("muser", user, sizeof(user));
+    config_load("mpass", pass, sizeof(pass));
     xSemaphoreTake(client_lock, portMAX_DELAY);
     if (client) {
         esp_mqtt_client_destroy(client);
@@ -151,32 +160,36 @@ void net_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
 
     static char ssid[33], pass[65];
-    load("ssid", ssid, sizeof(ssid));
-    load("pass", pass, sizeof(pass));
+    config_load("ssid", ssid, sizeof(ssid));
+    config_load("pass", pass, sizeof(pass));
     start_wifi_config(ssid, pass);
 
     esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
     sntp.sync_cb = on_time;
     ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp));
     ESP_ERROR_CHECK(esp_wifi_start());
+    // Sin ahorro de energía: el equipo va enchufado y el modem sleep agrega demoras.
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     start_mqtt();
 }
 
 bool net_wifi_up(void) { return wifi_up; }
 bool net_mqtt_up(void) { return mqtt_up; }
 
-void net_publish(const char *topic, const char *payload, int qos, bool retain)
+int net_publish(const char *topic, const char *payload, int qos, bool retain)
 {
+    int msg_id = -1;
     xSemaphoreTake(client_lock, portMAX_DELAY);
     // publish y no enqueue: la librería manda un solo mensaje encolado por segundo.
-    if (client && mqtt_up) esp_mqtt_client_publish(client, topic, payload, 0, qos, retain);
+    if (client && mqtt_up) msg_id = esp_mqtt_client_publish(client, topic, payload, 0, qos, retain);
     xSemaphoreGive(client_lock);
+    return msg_id;
 }
 
 void net_set_wifi(const char *ssid, const char *pass)
 {
-    save("ssid", ssid);
-    save("pass", pass);
+    config_save("ssid", ssid);
+    config_save("pass", pass);
     esp_wifi_disconnect();
     wifi_up = false;
     start_wifi_config(ssid, pass);
@@ -185,8 +198,8 @@ void net_set_wifi(const char *ssid, const char *pass)
 
 void net_set_broker(const char *uri, const char *user, const char *pass)
 {
-    save("uri", uri);
-    save("muser", user);
-    save("mpass", pass);
+    config_save("uri", uri);
+    config_save("muser", user);
+    config_save("mpass", pass);
     start_mqtt();
 }

@@ -146,4 +146,90 @@
     equal(link, [true, false]);
     equal(published, [['has/cmd', '{"carga":"fan","on":true}', false]]);
   });
+  test('MQTT: desde la red usa el broker de esa PC y pide clave', function () {
+    equal(HAS.brokerFor({ hostname: 'localhost' }), { url: 'ws://localhost:9001', login: false });
+    equal(HAS.brokerFor({ hostname: '' }).login, false);
+    equal(HAS.brokerFor({ hostname: '192.168.1.37' }), { url: 'ws://192.168.1.37:9002', login: true });
+  });
+  test('MQTT: avisa si el broker rechaza la clave', function () {
+    var handlers = {}, opts, rejected = 0;
+    var client = { on: function (e, f) { handlers[e] = f; }, end: function () {} };
+    var tr = HAS.createMqttTransport('ws://x', { connect: function (u, o) { opts = o; return client; } },
+      { username: 'celular', password: 'mala', onAuthError: function () { rejected++; } });
+    tr.connect({ onMessage: function () {}, onLink: function () {} });
+    handlers.error({ code: 1 });
+    handlers.error({ code: 5 });
+    equal([opts.username, opts.password, rejected], ['celular', 'mala', 1]);
+  });
+  test('registros: últimos días y período entre fechas', function () {
+    var now = new Date(2026, 2, 2, 8, 0).getTime();
+    equal(HAS.lastDays(3, now), ['2026-02-28', '2026-03-01', '2026-03-02']);
+    equal(HAS.dayRange('2026-03-02', '2026-03-01'), []);
+    equal([HAS.lastDays(0, now).length, HAS.lastDays(500, now).length], [0, 0]);
+  });
+  test('registros: descarga dos días del equipo y arma los CSV', function () {
+    var s = setup();
+    var d = HAS.createDownload({ now: s.store.now, onChange: function () {},
+      send: function (cmd) { s.sim.command(cmd); } });
+    s.store.subscribe(function (st) { if (st.record) { var r = st.record; st.record = null; d.receive(r); } });
+    d.start(HAS.lastDays(2, s.store.now()));
+    assert(!d.state.active && !d.state.error);
+    equal(d.state.files.datos.rows, 1440 + 12 * 60 + 1);
+    equal(d.state.files.eventos.rows, 5);
+    assert(d.state.files.datos.csv.indexOf('2025-12-31,00:00,6.10,1.20,21.0') > 0);
+  });
+  test('registros: reintenta un bloque perdido y se rinde', function () {
+    var now = 0, sent = [];
+    var d = HAS.createDownload({ now: function () { return now; }, onChange: function () {},
+      send: function (cmd) { sent.push(cmd.registro.desde); } });
+    d.start(['2026-01-01']);
+    d.receive({ dia: '2026-01-01', tipo: 'datos', desde: 0, lineas: ['00:00;1'], fin: false });
+    d.receive({ dia: '2026-01-01', tipo: 'datos', desde: 0, lineas: ['00:00;1'], fin: false });
+    for (var i = 0; i < 21; i++) { now += 5000; d.tick(); }
+    equal([sent.length, sent[0], sent[20]], [21, 0, 1]);
+    assert(!d.state.active && d.state.error && !d.state.files);
+  });
+  test('registros: trae todo lo que tenga el equipo, sin acentos', function () {
+    var s = setup();
+    // Son miles de bloques: se contestan de a uno, como por la red, sin recursión.
+    var queue = [];
+    var d = HAS.createDownload({ now: s.store.now, onChange: function () {},
+      send: function (cmd) { queue.push(cmd); } });
+    s.store.subscribe(function (st) { if (st.record) { var r = st.record; st.record = null; d.receive(r); } });
+    d.startAll();
+    while (queue.length) s.sim.command(queue.shift());
+    assert(!d.state.active && !d.state.error);
+    equal([d.state.days, d.state.files.datos.rows], [30, 29 * 1440 + 12 * 60 + 1]);
+    assert(d.state.files.eventos.csv.indexOf('Encendido automatico') > 0);
+    assert(!/[^\x00-\x7f]/.test(d.state.files.datos.csv + d.state.files.eventos.csv));
+  });
+  test('actualización del STM32: valida el archivo, lo manda entero y avisa', function () {
+    var s = setup();
+    var bytes = new Uint8Array(1500);
+    bytes.set([0x00, 0x80, 0x01, 0x20, 0x01, 0x02, 0x00, 0x08]);
+    equal(HAS.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
+    assert(HAS.firmwareProblem(new Uint8Array(1500)));
+    var sent = [];
+    var u = HAS.createUpdate({ now: s.store.now, onChange: function () {},
+      send: function (cmd) { sent.push(cmd); s.sim.command(cmd); } });
+    s.store.subscribe(function (st) { if (st.update) { var m = st.update; st.update = null; u.receive(m); } });
+    u.start(bytes);
+    assert(!u.state.active && !u.state.error);
+    equal([u.state.phase, sent.map(function (c) { return Object.keys(c.fw)[0]; })],
+      ['ok', ['inicio', 'off', 'off', 'off', 'grabar']]);
+  });
+  test('actualización: ofrece la versión nueva y la instala con un botón', function () {
+    var u = mount();
+    var card = u.$('[data-id="update-version"]');
+    assert(card.textContent.indexOf('Versión 1.0 · Hay una versión ' + HAS.PACKAGE.version) === 0);
+    assert(!u.$('[data-id="update"]').disabled);
+    assert(!u.$('[name="firmware"]'));
+  });
+
+  test('paquete: es un firmware válido que dice su versión', function () {
+    var bytes = HAS.packageBytes(HAS.PACKAGE);
+    equal(HAS.firmwareProblem(bytes), null);
+    assert(String.fromCharCode.apply(null, bytes.subarray(0, 64)).indexOf('HAS-VERSION=' + HAS.PACKAGE.version) > 0);
+    assert(HAS.newerVersion('1.10', '1.9') && !HAS.newerVersion('1.0', '1.0'));
+  });
 })();
