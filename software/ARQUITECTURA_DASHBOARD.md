@@ -92,9 +92,7 @@ El formato de los ajustes (setpoints) dentro de `has/cmd` está **pendiente**.
 
 **Comandos confirmados:** la web muestra una carga encendida recién cuando llega el nuevo estado por `has/actuadores`, no al apretar el botón.
 
-## 7. Pantalla (según el mockup)
-
-Mockup: https://claude.ai/artifact/T8CWjnnoDxc12hPvutrDrF (privado; tiene versión PC y celular).
+## 7. Pantalla
 
 De arriba hacia abajo:
 
@@ -110,7 +108,7 @@ En el celular: conexión, modo, falla, mediciones principales y actuadores.
 
 Estilo: fondo `#F4F7F5`, texto `#14261F`, verde `#14523C`, falla `#A3261B`, azul del gráfico de EC `#1D5F8A`. Fuentes Inter y Space Grotesk.
 
-Los rangos del mockup (pH 5,5–6,5; EC 1,4–1,8 mS/cm) y sus valores son **de ejemplo**.
+Los rangos de la pantalla (pH 5,5–6,5; EC 1,4–1,8 mS/cm) y sus valores son **de ejemplo**.
 
 ## 8. Para la demostración (propuesto)
 

@@ -37,4 +37,4 @@ Lo que **no** se probó, y conviene aclarar en el trabajo:
 - `registros/`: salida original de las pruebas 4 y 5.
 - `scripts/`: programas usados en las pruebas 4 y 5, tal como se corrieron. `prueba_larga.py` recibe los minutos y la ruta de `stm32_simulado.py`; `prueba_corte.py` recibe la configuración de Mosquitto y el número de proceso del broker, al que cierra. Los dos usan COM3 y el puerto 1884 del broker.
 
-Las pruebas 1 a 3 no tienen registro guardado: sus informes se escribieron a partir del historial de la sesión de trabajo.
+Las pruebas 1 a 3 no tienen registro guardado.
