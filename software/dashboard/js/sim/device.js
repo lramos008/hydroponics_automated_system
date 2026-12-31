@@ -21,8 +21,12 @@
       settings: { ph_max: 6.5, ec_min: 1.4, luz_on: '07:00', luz_off: '23:00' },
       doses: { hoy: { nut_a: 0, nut_b: 0, ph_down: 0 }, max: { nut_a: 8, nut_b: 8, ph_down: 6 } },
       sensors: { ph: 6.1, ec: 1.6, t_agua: 21.4, t_amb: 24.8, hum: 58, luz: 14, nivel: 1, flujo: 4.2 },
-      faults: {}       // fallas inyectadas: id -> true
+      faults: {},      // fallas inyectadas: id -> true
+      encoder: false,
+      safe: null       // causa del modo Seguro
     };
+    sim.profile = Object.assign({}, HAS.PROFILES[0], { ec_max: 1.8 }, sim.settings);
+    var NATURAL = 0.2; // luz natural simulada (klx)
     var cal = sim.calibration = HAS.createSimCalibration({ clock: clock });
     var elapsed = {};  // segundos en el estado actual
     var lastDose = -SETTLE_S;
@@ -47,6 +51,7 @@
     function start(id) {
       if (sim.loads[id] === 'falla') return 'La carga está en falla';
       if (isActive(id)) return null;
+      if (sim.safe && (id === 'circ' || HAS.loadById(id).dosificadora)) return 'El equipo está en modo Seguro';
       var reason = HAS.blockReason(id, sim.loads, sim.sensors.nivel, sim.doses, cal.active());
       if (reason) return reason;
       setLoad(id, 'arrancando');
@@ -95,12 +100,33 @@
       log(on ? 'Encendido automático' : 'Apagado automático', id);
     }
 
+    function wantLight() {
+      var p = sim.profile, dark = NATURAL < p.luz_umbral;
+      if (p.luz_modo === 'sensor') return dark;
+      return inSchedule() && (p.luz_modo !== 'mixto' || dark);
+    }
+
+    // Falla grave: el agua no puede circular. Sale solo con el rearme.
+    function checkSafe() {
+      var cause = !sim.sensors.nivel ? 'nivel' : sim.loads.circ === 'falla' ? 'circulacion' : null;
+      if (cause && !sim.safe) {
+        sim.safe = cause;
+        dirty = true;
+        send('alarmas', { hora: hora(), msg: cause === 'nivel' ? 'El tanque se quedó sin solución' : 'La bomba de circulación dejó de funcionar' });
+      }
+      if (sim.safe) HAS.LOADS.forEach(function (l) {
+        if (l.id === 'circ' || l.dosificadora) stop(l.id);
+      });
+    }
+
     function runAutomatic() {
-      want('circ', true);
+      var p = sim.profile;
+      if (!sim.safe) want('circ', true);
       want('aire', true);
-      want('luz', inSchedule());
-      if (sim.sensors.t_amb > 27) want('fan', true);
-      else if (sim.sensors.t_amb < 25) want('fan', false);
+      want('luz', wantLight());
+      if (sim.sensors.t_amb > p.fan_t_on || sim.sensors.hum > p.fan_h_on) want('fan', true);
+      else if (sim.sensors.t_amb < p.fan_t_off && sim.sensors.hum < p.fan_h_off) want('fan', false);
+      if (sim.safe) return;
 
       var dosing = HAS.LOADS.some(function (l) { return l.dosificadora && isActive(l.id); });
       if (dosing || time - lastDose < SETTLE_S) return;
@@ -151,16 +177,20 @@
       if (cal.active()) delete out[cal.sensor];
       send('sensores', out);
     }
+    function sendDevice() { send('equipo', { encoder: sim.encoder, hora: true }); }
     function sendCalibration() { send('calibracion', cal.message()); }
 
     function publishLoads() {
       dirty = false;
-      send('actuadores', { modo: sim.mode, cargas: sim.loads });
+      var modo = sim.safe ? 'seguro' : cal.active() ? 'calibracion' : sim.mode;
+      send('actuadores', sim.safe ? { modo: modo, causa: sim.safe, cargas: sim.loads } : { modo: modo, cargas: sim.loads });
     }
 
     // Publica todo, como al conectarse (los temas retained).
     sim.announce = function () {
       send('estado', 'online');
+      send('perfil', sim.profile);
+      sendDevice();
       send('ajustes', sim.settings);
       send('dosis', sim.doses);
       sendCalibration();
@@ -186,8 +216,10 @@
       updateSensors(dt);
       var wasMeasuring = cal.active() && cal.fase !== 'volver';
       cal.step(dt);
+      checkSafe();
       if (sim.mode === 'auto') runAutomatic();
       runSupervisors(dt);
+      checkSafe();
       if (dirty) publishLoads();
       if (cal.fase === 'medir' || (wasMeasuring && cal.fase === 'volver')) sendCalibration();
       sendSensors();
@@ -206,10 +238,14 @@
         else if (cmd.cal === 'terminar') log('Calibración terminada');
         runSupervisors(0); // corta una dosis en curso sin esperar
         if (dirty) publishLoads();
+        publishLoads();
         sendCalibration();
       } else if (cmd.modo !== undefined && HAS.MODES.indexOf(cmd.modo) >= 0) {
-        sim.mode = cmd.modo;
-        log('Modo ' + (cmd.modo === 'auto' ? 'automático' : 'manual'));
+        if (sim.safe) log('Rechazado: el equipo está en modo Seguro');
+        else {
+          sim.mode = cmd.modo;
+          log('Modo ' + (cmd.modo === 'auto' ? 'automático' : 'manual'));
+        }
         publishLoads();
       } else if (HAS.loadById(cmd.carga)) {
         if (sim.mode !== 'manual') log('Rechazado: el equipo está en automático', cmd.carga);
@@ -224,10 +260,36 @@
           log('Falla rearmada', cmd.reset);
         }
         publishLoads();
+      } else if (cmd.rearme === true) {
+        if (!sim.safe) log('Rechazado: no está en modo Seguro');
+        else if (!sim.sensors.nivel || sim.faults.circ) log('Rechazado: la causa sigue presente');
+        else {
+          setLoad('circ', 'off');
+          sim.safe = null;
+          sim.mode = 'auto';
+          log('Modo Seguro rearmado');
+        }
+        publishLoads();
+      } else if (cmd.perfil) {
+        var profile = HAS.checkProfile(cmd.perfil);
+        if (sim.encoder) log('Rechazado: se está usando el encoder');
+        else if (!profile) log('Rechazado: valores fuera de rango');
+        else {
+          sim.profile = profile;
+          sim.settings = { ph_max: profile.ph_max, ec_min: profile.ec_min, luz_on: profile.luz_on, luz_off: profile.luz_off };
+          log('Perfil actualizado');
+        }
+        send('perfil', sim.profile);
+        send('ajustes', sim.settings);
       } else if (cmd.ajustes) {
         var valid = HAS.commands.settings(cmd.ajustes);
-        if (valid) { sim.settings = valid.ajustes; log('Ajustes actualizados'); }
-        else log('Rechazado: ajustes fuera de rango');
+        if (sim.encoder) log('Rechazado: se está usando el encoder');
+        else if (valid) {
+          sim.settings = valid.ajustes;
+          Object.assign(sim.profile, valid.ajustes);
+          log('Ajustes actualizados');
+        } else log('Rechazado: ajustes fuera de rango');
+        send('perfil', sim.profile);
         send('ajustes', sim.settings);
       }
     };
@@ -239,6 +301,7 @@
       // Si está apagada se intenta arrancar, para que la falla se vea.
       if (sim.loads[id] === 'off') setLoad(id, 'arrancando');
     };
+    sim.setEncoder = function (on) { sim.encoder = !!on; sendDevice(); };
     sim.clearFaults = function () { sim.faults = {}; };
     sim.setLevel = function (ok) { sim.sensors.nivel = ok ? 1 : 0; };
     sim.bumpPh = function () { sim.sensors.ph = 7.0; lastDose = time - SETTLE_S; };

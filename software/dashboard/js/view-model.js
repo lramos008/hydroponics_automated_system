@@ -8,7 +8,7 @@
     return v === undefined || v === null ? '—' : v.toFixed(decimals).replace('.', ',');
   };
 
-  HAS.sensorView = function (sensor, value, settings) {
+  HAS.sensorView = function (sensor, value, settings, profile) {
     var view = { key: sensor.key, name: sensor.name, unit: sensor.unit, value: '—', note: 'Sin datos', level: 'none' };
     if (value === undefined) return view;
     if (sensor.binario) {
@@ -18,16 +18,20 @@
       return view;
     }
     view.value = HAS.formatNumber(value, sensor.decimals);
-    var range = HAS.targetRange(sensor, settings);
+    var range = HAS.targetRange(sensor, settings, profile);
     if (!range) { view.note = ''; view.level = 'ok'; return view; }
     view.level = value < range[0] || value > range[1] ? 'warn' : 'ok';
     view.note = value < range[0] ? 'Bajo' : value > range[1] ? 'Alto' : 'En rango';
     return view;
   };
 
-  // La banda de pH y EC sigue a los ajustes del equipo.
-  HAS.targetRange = function (sensor, settings) {
+  // Las bandas siguen al perfil en uso; sin perfil, a los ajustes del equipo.
+  HAS.targetRange = function (sensor, settings, profile) {
     if (!sensor.rango) return null;
+    if (profile) {
+      var keys = { ph: ['ph_min', 'ph_max'], ec: ['ec_min', 'ec_max'], t_agua: ['agua_min', 'agua_max'] }[sensor.key];
+      if (keys) return [profile[keys[0]], profile[keys[1]]];
+    }
     var r = sensor.rango.slice();
     var width = r[1] - r[0];
     if (settings && sensor.key === 'ph') r = [settings.ph_max - width, settings.ph_max];
@@ -74,10 +78,15 @@
   };
 
   HAS.faultView = function (state) {
-    return HAS.LOADS.filter(function (l) { return state.loads[l.id] === 'falla'; }).map(function (l) {
+    var list = HAS.LOADS.filter(function (l) { return state.loads[l.id] === 'falla'; }).map(function (l) {
       var alarm = state.faultMsg[l.id];
       var effect = l.id === 'circ' ? ' La dosificación queda bloqueada.' : '';
       return { id: l.id, title: 'Falla en ' + l.name, text: (alarm ? alarm.msg : 'Sin detalle') + '.' + effect, hora: alarm ? alarm.hora : '' };
     });
+    if (state.mode === 'seguro') {
+      var cause = state.cause === 'nivel' ? 'El tanque se quedó sin solución.' : 'La bomba de circulación dejó de funcionar.';
+      list.unshift({ id: 'seguro', title: 'Modo Seguro', text: cause + ' Resolvé la causa y rearmá.', hora: '', rearm: true });
+    }
+    return list;
   };
 })(globalThis.HAS = globalThis.HAS || {});

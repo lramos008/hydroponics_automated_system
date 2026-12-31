@@ -29,12 +29,14 @@
   };
   parsers.lecturas = function (d) { return pickNumbers(d, loadIds()); };
   parsers.actuadores = function (d) {
-    if (HAS.MODES.indexOf(d.modo) < 0 || !isObject(d.cargas)) return null;
+    if (HAS.DEVICE_MODES.indexOf(d.modo) < 0 || !isObject(d.cargas)) return null;
     var cargas = {};
     loadIds().forEach(function (id) {
       if (HAS.LOAD_STATES.indexOf(d.cargas[id]) >= 0) cargas[id] = d.cargas[id];
     });
-    return { modo: d.modo, cargas: cargas };
+    var out = { modo: d.modo, cargas: cargas };
+    if (d.causa === 'nivel' || d.causa === 'circulacion') out.causa = d.causa;
+    return out;
   };
   parsers.dosis = function (d) {
     if (!isObject(d.hoy) || !isObject(d.max)) return null;
@@ -43,6 +45,10 @@
     return ok ? { hoy: d.hoy, max: d.max } : null;
   };
   parsers.ajustes = settings;
+  parsers.perfil = function (d) { return HAS.checkProfile(d); };
+  parsers.equipo = function (d) {
+    return typeof d.encoder === 'boolean' && typeof d.hora === 'boolean' ? { encoder: d.encoder, hora: d.hora } : null;
+  };
   parsers.calibracion = function (d) {
     if (HAS.CAL_PHASES.indexOf(d.fase) < 0) return null;
     var ultima = {};
@@ -100,6 +106,11 @@
     mode: function (modo) { return { modo: modo }; },
     load: function (id, on) { return { carga: id, on: !!on }; },
     reset: function (id) { return { reset: id }; },
+    rearm: function () { return { rearme: true }; },
+    profile: function (p) {
+      var data = HAS.checkProfile(p);
+      return data ? { perfil: data } : null;
+    },
     // accion: iniciar | capturar | guardar | cancelar | terminar
     calibration: function (accion, sensor, temp) {
       if (accion !== 'iniciar') return { cal: accion };

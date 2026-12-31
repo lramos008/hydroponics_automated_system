@@ -11,6 +11,7 @@
     var level = true;
     on('sim-fault', function () { source.device.injectFault(select.value); });
     on('sim-worn', function (e) { source.device.calibration.worn = e.target.checked; });
+    on('sim-encoder', function (e) { source.device.setEncoder(e.target.checked); });
     on('sim-clear', function () { source.device.clearFaults(); });
     on('sim-ph', function () { source.device.bumpPh(); });
     on('sim-level', function (e) {

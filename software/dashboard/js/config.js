@@ -13,6 +13,8 @@
     eventos: 'has/eventos',
     estado: 'has/estado',
     calibracion: 'has/calibracion',
+    perfil: 'has/perfil',
+    equipo: 'has/equipo',
     cmd: 'has/cmd'
   };
 
@@ -39,7 +41,8 @@
   ];
 
   HAS.LOAD_STATES = ['off', 'arrancando', 'on', 'falla'];
-  HAS.MODES = ['auto', 'manual'];
+  HAS.MODES = ['auto', 'manual'];   // los que se pueden pedir
+  HAS.DEVICE_MODES = ['auto', 'manual', 'calibracion', 'seguro'];
 
   HAS.SETTINGS_LIMITS = {
     ph_max: [4, 8],

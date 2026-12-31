@@ -47,6 +47,11 @@ header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify
 [data-state="falla"] .pill { background: var(--bad); color: #fff; }
 form label { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 10px; }
 form input { width: 120px; }
+form select { width: 160px; }
+.profile .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: 24px; }
+.profile input[type="text"] { width: 160px; }
+.encoder { color: var(--warn); font-weight: 600; margin: 8px 0; }
+.encoder[hidden] { display: none; }
 .primary { width: 100%; background: var(--green); color: #fff; border: 0; }
 .bottom { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 svg { display: block; touch-action: pan-y; }

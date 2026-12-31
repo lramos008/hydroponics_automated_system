@@ -15,6 +15,7 @@
       simulated: false,     // el equipo avisa que sus datos son de prueba
       lastData: null,       // ms del último mensaje de sensores
       sensors: {}, readings: {}, mode: null, loads: {}, doses: null, settings: null, cal: null,
+      profile: null, encoder: false, cause: null,
       history: [],          // { t, ph, ec }
       events: [],           // más nuevo primero
       faultMsg: {},         // id de carga -> última alarma
@@ -50,7 +51,9 @@
         }
       },
       lecturas: function (d) { Object.assign(state.readings, d); },
-      actuadores: function (d) { state.mode = d.modo; Object.assign(state.loads, d.cargas); },
+      actuadores: function (d) { state.mode = d.modo; state.cause = d.causa || null; Object.assign(state.loads, d.cargas); },
+      perfil: function (d) { state.profile = d; },
+      equipo: function (d) { state.encoder = d.encoder; },
       dosis: function (d) { state.doses = d; },
       ajustes: function (d) { state.settings = d; },
       calibracion: function (d) { state.cal = d; },
@@ -70,6 +73,7 @@
         // Los ajustes se confirman con el eco por has/ajustes.
         if (msg.type === 'ajustes') delete state.pending.ajustes;
         if (msg.type === 'calibracion') delete state.pending.calibracion;
+        if (msg.type === 'perfil') delete state.pending.perfil;
         settle();
         emit();
         return true;

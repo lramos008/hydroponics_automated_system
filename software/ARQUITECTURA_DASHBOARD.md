@@ -16,14 +16,14 @@ Un dashboard para la demostración del proyecto: ver mediciones y estado de las 
 ## 2. Arquitectura
 
 ```
-STM32F401RE ──UART──> ESP32-C3 ──WiFi/MQTT (1883)──> Mosquitto (PC) ──WebSockets (9001)──> dashboard.html
+STM32F401RE ──UART──> ESP32-S3 ──WiFi/MQTT (1883)──> Mosquitto (PC) ──WebSockets (9001)──> dashboard.html
                                                                         (mqtt.js)
 ```
 
 | Parte | Rol | Estado |
 |---|---|---|
 | STM32F401RE | Toda la lógica de control, sensores, cargas, display + encoder, datalogging en SD, RTC interno | Definido |
-| ESP32-C3 Super Mini | WiFi. Puente entre STM32 y la PC. También resetea/programa el STM32 | Definido |
+| ESP32-S3 | WiFi. Puente entre STM32 y la PC. También resetea/programa el STM32 | Definido |
 | Enlace STM32 ↔ ESP32 | UART con un JSON por línea | Propuesto |
 | Mosquitto | Broker MQTT en la PC | Propuesto |
 | Dashboard | HTML + JavaScript, conectado al broker por WebSockets | Propuesto |

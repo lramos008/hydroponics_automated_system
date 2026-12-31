@@ -14,7 +14,7 @@
   }
   function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
 
-  HAS.mountDashboard = function (root, store, transport) {
+  HAS.mountDashboard = function (root, store, transport, storage) {
     root.replaceChildren();
     root.classList.add('has');
 
@@ -82,39 +82,18 @@
       loadCard.appendChild(row);
     });
 
-    // Dosificación y ajustes
+    // Dosificación y perfil
     var doseList = h('div', { 'data-id': 'doses' });
-    var inputs = {
-      ph_max: h('input', { type: 'number', step: '0.1', name: 'ph_max', min: HAS.SETTINGS_LIMITS.ph_max[0], max: HAS.SETTINGS_LIMITS.ph_max[1], required: '' }),
-      ec_min: h('input', { type: 'number', step: '0.1', name: 'ec_min', min: HAS.SETTINGS_LIMITS.ec_min[0], max: HAS.SETTINGS_LIMITS.ec_min[1], required: '' }),
-      luz_on: h('input', { type: 'time', name: 'luz_on', required: '' }),
-      luz_off: h('input', { type: 'time', name: 'luz_off', required: '' })
-    };
-    var labels = { ph_max: 'pH máximo', ec_min: 'EC mínima (mS/cm)', luz_on: 'Luz encendida desde', luz_off: 'Luz encendida hasta' };
-    var submit = h('button', { type: 'submit', class: 'primary' });
-    var formError = h('div', { class: 'hint', role: 'alert' });
-    var dirty = false;
-    var form = h('form', { class: 'card', novalidate: '' }, [h('h2', { text: 'Ajustes' })].concat(
-      Object.keys(inputs).map(function (k) {
-        inputs[k].addEventListener('input', function () { dirty = true; });
-        return h('label', {}, [h('span', { text: labels[k] }), inputs[k]]);
-      }), [formError, submit]));
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      if (!store.isOnline()) return;
-      var cmd = HAS.commands.settings({
-        ph_max: parseFloat(inputs.ph_max.value), ec_min: parseFloat(inputs.ec_min.value),
-        luz_on: inputs.luz_on.value, luz_off: inputs.luz_off.value
-      });
-      formError.textContent = cmd ? '' : 'Revisá los valores: pH entre 4 y 8, EC entre 0,5 y 3, y horarios completos.';
-      if (!cmd) return;
-      dirty = false;
-      send('ajustes', cmd);
-    });
     var side = h('div', { class: 'side desktop-only' }, [
-      h('section', { class: 'card' }, [h('h2', { text: 'Dosificación' }), h('div', { class: 'muted', text: 'Dosis aplicadas hoy, sobre el máximo diario' }), doseList]), form
+      h('section', { class: 'card' }, [h('h2', { text: 'Dosificación' }), h('div', { class: 'muted', text: 'Dosis aplicadas hoy, sobre el máximo diario' }), doseList])
     ]);
     root.appendChild(h('div', { class: 'main' }, [loadCard, side]));
+
+    if (storage === undefined) {
+      try { storage = window.localStorage; } catch (e) { storage = null; } // sin perfiles propios
+    }
+    var profile = HAS.mountProfile(store, send, h, storage);
+    root.appendChild(profile.card);
 
     // Gráficos y eventos
     function chartCard(key, title, color, bandColor) {
@@ -129,7 +108,7 @@
       return {
         card: card,
         update: function (state) {
-          var band = HAS.targetRange(sensor, state.settings);
+          var band = HAS.targetRange(sensor, state.settings, state.profile);
           setText(sub, 'Banda objetivo ' + HAS.formatNumber(band[0], 1) + ' – ' + HAS.formatNumber(band[1], 1) + (sensor.unit ? ' ' + sensor.unit : ''));
           var points = state.history.filter(function (p) { return p[key] !== undefined; })
             .map(function (p) { return { t: p.t, v: p[key] }; });
@@ -147,7 +126,7 @@
     root.appendChild(h('div', { class: 'bottom desktop-only' }, charts.map(function (c) { return c.card; }).concat(
       [h('section', { class: 'card' }, [h('h2', { text: 'Eventos' }), eventList])])));
 
-    var lastHistory = -1, lastSettings = null, lastEvent = null, faultKey = '';
+    var lastHistory = -1, lastEvent = null, faultKey = '';
 
     function render() {
       var s = store.state;
@@ -159,26 +138,38 @@
 
       HAS.MODES.forEach(function (m) {
         modeButtons[m].setAttribute('aria-pressed', String(s.mode === m));
-        modeButtons[m].disabled = !online || !!s.pending.modo;
+        modeButtons[m].disabled = !online || !!s.pending.modo || s.mode === 'seguro' || s.mode === 'calibracion';
       });
-      setText(modeHint, s.mode === 'manual'
-        ? 'Manual: podés accionar las cargas. Las protecciones siguen activas.'
-        : 'Automático: decide el equipo. Pasá a Manual para accionar.');
+      setText(modeHint, s.mode === 'seguro'
+        ? 'Modo Seguro: el agua no puede circular. Hay que resolver la causa y rearmar.'
+        : s.mode === 'calibracion'
+          ? 'Calibración en curso: la dosificación está bloqueada.'
+          : s.mode === 'manual'
+            ? 'Manual: podés accionar las cargas. Las protecciones siguen activas.'
+            : 'Automático: decide el equipo. Pasá a Manual para accionar.');
 
       var list = HAS.faultView(s);
       var key = JSON.stringify(list);
       if (key !== faultKey) {
         faultKey = key;
         faults.replaceChildren.apply(faults, list.map(function (f) {
+          var end = h('b', { text: f.hora });
+          if (f.rearm) {
+            end = h('button', { type: 'button', 'data-id': 'rearm', text: 'Rearmar equipo' });
+            end.addEventListener('click', function () {
+              if (!store.isOnline()) return;
+              send('rearme', HAS.commands.rearm(), function (st) { return st.mode !== 'seguro'; });
+            });
+          }
           return h('div', { class: 'fault' }, [
             h('div', {}, [h('b', { text: f.title + ': ' }), h('span', { text: f.text })]),
-            h('b', { text: f.hora })
+            end
           ]);
         }));
       }
 
       HAS.SENSORS.forEach(function (sensor) {
-        var v = HAS.sensorView(sensor, s.sensors[sensor.key], s.settings);
+        var v = HAS.sensorView(sensor, s.sensors[sensor.key], s.settings, s.profile);
         var c = sensorCards[sensor.key];
         if (HAS.isCalibrating(s) && s.cal.sensor === sensor.key) v = { value: '—', note: 'En calibración', level: 'warn' };
         setText(c.value, v.value);
@@ -208,15 +199,8 @@
         }
       } else setText(doseList, 'Sin datos');
 
-      if (s.settings !== lastSettings && !dirty) {
-        lastSettings = s.settings;
-        if (s.settings) Object.keys(inputs).forEach(function (k) { inputs[k].value = s.settings[k]; });
-      }
-      submit.disabled = !online || !!s.pending.ajustes;
-      setText(submit, s.pending.ajustes ? 'Esperando…' : 'Enviar al equipo');
-
       var stamp = s.history.length ? s.history[s.history.length - 1].t + ':' + s.history.length : 0;
-      var chartKey = stamp + JSON.stringify(s.settings);
+      var chartKey = stamp + JSON.stringify([s.settings, s.profile]);
       if (chartKey !== lastHistory) {
         lastHistory = chartKey;
         charts.forEach(function (c) { c.update(s); });
@@ -232,7 +216,9 @@
 
     store.subscribe(render);
     store.subscribe(calibration.render);
+    store.subscribe(profile.render);
     calibration.render();
+    profile.render();
     render();
     transport.connect({
       onMessage: function (topic, payload) { store.receive(topic, payload); },

@@ -37,6 +37,7 @@ El título de la pestaña muestra el resultado.
 | Archivo | Qué hace |
 |---|---|
 | `js/config.js` | Temas MQTT, sensores, cargas, rangos y bloqueos |
+| `js/profiles.js`, `js/profile-ui.js` | Perfiles de plantas: lechuga, albahaca y propios (guardados en el navegador) |
 | `js/protocol.js` | Valida lo que llega y arma comandos |
 | `js/store.js` | Estado; solo cambia con mensajes del equipo |
 | `js/view-model.js`, `js/ui.js`, `js/chart.js` | Pantalla |
@@ -73,6 +74,12 @@ La arquitectura no definía estos datos y la pantalla los necesita:
 
 Para que no venzan los datos, el equipo tiene que publicar `has/sensores` al
 menos cada 10 s.
+
+## Perfil, equipo y modo Seguro
+
+Definidos en `docs/system_description/08_protocols.md`: el dashboard muestra y manda el
+perfil completo (`has/perfil`), avisa si se usa el encoder (`has/equipo`) y en modo
+Seguro ofrece el rearme (`{"rearme":true}`).
 
 ## Calibración de pH y EC
 
